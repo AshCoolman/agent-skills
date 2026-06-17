@@ -1,0 +1,346 @@
+<!doctype html>
+<!--
+  Aesthetic: editorial / refined-minimal.
+  Display: Fraunces. Body: IBM Plex Sans. Mono: IBM Plex Mono.
+  Ink #0F1419, paper #FAF8F3.
+  Semantic palette:
+    ok      = forest green #2D6A4F  (reachable / works)
+    miss    = warm rust    #B85440  (skipped / unreachable)
+    add     = terracotta   #C44E32  (additions / symlinks — accent)
+    comment = ink-faint    #6B6862  (italic captions)
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>.npmrc symlink — migrate-to-pnpm</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,800&family=IBM+Plex+Sans:wght@400;500&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --ink: #0F1419;
+      --ink-soft: #3B3A36;
+      --ink-faint: #6B6862;
+      --paper: #FAF8F3;
+      --paper-deep: #F0EBE0;
+      --rule: #D9D2C2;
+      --ok: #2D6A4F;
+      --miss: #B85440;
+      --add: #C44E32;
+    }
+
+    html, body { background: var(--paper); }
+    body {
+      margin: 0;
+      font-family: 'IBM Plex Sans', sans-serif;
+      font-size: 16px;
+      line-height: 1.55;
+      color: var(--ink);
+    }
+
+    main {
+      max-width: 92ch;
+      margin: 0 auto;
+      padding: 4.5rem 2rem 5rem;
+    }
+
+    h1 {
+      font-family: 'Fraunces', serif;
+      font-weight: 800;
+      font-variation-settings: 'opsz' 96;
+      font-size: clamp(2.2rem, 5vw, 3rem);
+      line-height: 1.05;
+      letter-spacing: -0.02em;
+      margin: 0 0 0.6rem;
+    }
+    h1 em { color: var(--add); font-style: italic; font-weight: 800; }
+
+    .lede {
+      font-family: 'Fraunces', serif;
+      font-weight: 400;
+      font-variation-settings: 'opsz' 36;
+      font-size: 1.1rem;
+      color: var(--ink-soft);
+      margin: 0 0 3rem;
+    }
+
+    /* 2-col grid. Yarn top-left. Pnpm top-right + pnpm bottom-right (same width = visual transition). Bottom-left is the migration marker. */
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 1.4rem;
+      align-items: stretch;
+    }
+
+    .panel {
+      background: var(--paper-deep);
+      padding: 1.4rem 1.5rem 1.2rem;
+      border-left: 3px solid var(--rule);
+      display: flex;
+      flex-direction: column;
+    }
+    .panel.yarn         { border-left-color: var(--ok); }
+    .panel.pnpm-broken  { border-left-color: var(--miss); }
+    .panel.pnpm-fixed   { border-left-color: #1A7F37; }
+    .panel.transition   { background: transparent; border-left-color: transparent; padding-top: 0; }
+
+    .panel-head {
+      display: flex;
+      align-items: baseline;
+      gap: 0.6rem;
+      margin-bottom: 0.6rem;
+    }
+    .panel-tag {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.72rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      padding: 0.12em 0.5em;
+      color: var(--paper);
+      border-radius: 1px;
+    }
+    .panel.yarn         .panel-tag { background: var(--ok); }
+    .panel.pnpm-broken  .panel-tag { background: var(--miss); }
+    .panel.pnpm-fixed   .panel-tag { background: #1A7F37; }
+
+    .panel-title {
+      font-family: 'Fraunces', serif;
+      font-weight: 600;
+      font-size: 1.05rem;
+      color: var(--ink);
+    }
+
+    .tree {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.85rem;
+      line-height: 1.7;
+      white-space: pre;
+      margin: 0.4rem 0 1rem;
+      color: var(--ink);
+    }
+    /* OK / MISS — emoji-only, no pill. Path keeps default ink. */
+    .tree .ok::before   { content: "✅ "; }
+    .tree .miss::before { content: "❌ "; }
+    .tree .ok,
+    .tree .miss { font-weight: 500; }
+
+    /* ADD — GitHub-diff style: light green block, dark-green `+`. */
+    .tree .add {
+      display: inline-block;
+      padding: 0.04em 0.5em;
+      background: #DAFBE1;
+      color: #1A7F37;
+      font-weight: 600;
+      border-radius: 2px;
+    }
+    .tree .add::before {
+      content: "+ ";
+      color: #1A7F37;
+      font-weight: 700;
+    }
+    .tree .comment { color: var(--ink-faint); font-style: italic; }
+    .tree .cwd     { color: var(--ink-faint); font-weight: 500; }
+
+    /* Symlink overlay — SVG curve from the source (`.npmrc → ../.npmrc`) up to
+       the target (real `.npmrc`) in the same panel. Computed in JS after fonts
+       load so coords match the rendered text. */
+    .tree-wrap {
+      position: relative;
+    }
+    .symlink-overlay {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      overflow: visible;
+    }
+
+    .caption {
+      font-family: 'Fraunces', serif;
+      font-style: italic;
+      font-size: 0.95rem;
+      color: var(--ink-soft);
+      line-height: 1.45;
+      margin: auto 0 0;
+      padding-top: 0.6rem;
+      border-top: 1px solid var(--rule);
+    }
+
+    /* Migration marker (bottom-left): visual cue that we're moving from broken→fixed.
+       Green ties to the green additions in the next panel. */
+    .transition .marker {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 0.6rem;
+      padding: 1rem 0 0;
+      color: #1A7F37;
+    }
+    .transition .marker-text {
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.75rem;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: #1A7F37;
+    }
+
+    /* Icon legend strip beneath the grid */
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1.4rem;
+      margin-top: 2.5rem;
+      padding-top: 1.2rem;
+      border-top: 1px solid var(--rule);
+      font-family: 'IBM Plex Mono', monospace;
+      font-size: 0.82rem;
+      color: var(--ink-faint);
+    }
+    .legend .item { display: flex; align-items: center; gap: 0.5rem; }
+    .legend svg { flex-shrink: 0; }
+
+    @media (max-width: 780px) {
+      .grid { grid-template-columns: 1fr; }
+      .panel.transition { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Yarn walked up. <em>Pnpm doesn't.</em></h1>
+    <p class="lede">An <code style="font-family:'IBM Plex Mono',monospace;font-size:0.92em;background:var(--paper-deep);padding:0.06em 0.32em;">.npmrc</code> one directory above your repo used to be read for free. Now it's invisible. Symlink fixes it.</p>
+
+    <div class="grid">
+
+      <!-- TOP-LEFT: YARN works -->
+      <section class="panel yarn">
+        <div class="panel-head">
+          <span class="panel-tag">yarn</span>
+          <span class="panel-title">walks every ancestor</span>
+        </div>
+<div class="tree">/Users/x/  <span class="cwd">($HOME)</span>
+├── <span class="ok">.npmrc</span>                   <span class="comment">← yarn reads ($HOME)</span>
+└── work/
+    └── myorg/
+        ├── <span class="ok">.npmrc</span>           <span class="comment">← yarn reads (intermediate — ancestor walk)</span>
+        └── repo-a/  <span class="cwd">[cwd]</span>
+            └── <span class="comment">(no .npmrc here — fine)</span></div>
+        <p class="caption">Yarn-classic scans cwd up to <span class="mono" style="font-family:'IBM Plex Mono',monospace;">/</span>, reading every <code style="font-family:'IBM Plex Mono',monospace;font-size:0.88em;background:var(--paper);padding:0.04em 0.3em;">.npmrc</code> on the way.</p>
+      </section>
+
+      <!-- TOP-RIGHT: PNPM broken (no symlink) -->
+      <section class="panel pnpm-broken">
+        <div class="panel-head">
+          <span class="panel-tag">pnpm</span>
+          <span class="panel-title">skips mid-tree files</span>
+        </div>
+<div class="tree">/Users/x/  <span class="cwd">($HOME)</span>
+├── <span class="ok">.npmrc</span>                   <span class="comment">← pnpm reads ($HOME)</span>
+└── work/
+    └── myorg/
+        ├── <span class="miss">.npmrc</span>           <span class="comment">← pnpm SKIPS (mid-tree — not cwd, not $HOME)</span>
+        └── repo-a/  <span class="cwd">[cwd]</span>
+            └── <span class="comment">(no .npmrc → pnpm has nothing in project)</span></div>
+        <p class="caption">Pnpm reads only four locations: <span style="font-family:'IBM Plex Mono',monospace;font-size:0.9em;">cwd · $HOME · global · /etc/npmrc</span>. The parent-directory file is between cwd and $HOME — never reached.</p>
+      </section>
+
+      <!-- BOTTOM-LEFT: migration marker (empty visual continuity zone) -->
+      <aside class="panel transition" aria-hidden="true">
+        <div class="marker">
+          <svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M8 18 L28 18" />
+            <path d="M22 12 L28 18 L22 24" />
+          </svg>
+          <span class="marker-text">run the script</span>
+        </div>
+      </aside>
+
+      <!-- BOTTOM-RIGHT: PNPM fixed (with symlink) -->
+      <section class="panel pnpm-fixed">
+        <div class="panel-head">
+          <span class="panel-tag">pnpm + symlink</span>
+          <span class="panel-title">parent .npmrc reachable</span>
+        </div>
+<div class="tree-wrap">
+<div class="tree" id="fixed-tree">/Users/x/  <span class="cwd">($HOME)</span>
+├── <span class="ok">.npmrc</span>                   <span class="comment">← pnpm reads ($HOME)</span>
+└── work/
+    └── myorg/
+        ├── <span class="ok" id="symlink-target">.npmrc</span>           <span class="comment">← now reached (via repo-a symlink)</span>
+        └── repo-a/  <span class="cwd">[cwd]</span>
+            ├── <span class="add" id="symlink-source">.npmrc → ../.npmrc</span>   <span class="comment">← new symlink (project file)</span>
+            └── <span class="add">npm-link</span>             <span class="comment">← new receipt (per-machine)</span></div>
+<svg class="symlink-overlay" id="symlink-overlay" aria-hidden="true"></svg>
+</div>
+        <p class="caption">Pnpm follows <code style="font-family:'IBM Plex Mono',monospace;font-size:0.88em;background:var(--paper);padding:0.04em 0.3em;">repo-a/.npmrc</code> as the project file. Both new files are gitignored.</p>
+      </section>
+
+    </div>
+
+    <div class="legend">
+      <span class="item">✅ reachable</span>
+      <span class="item">❌ skipped</span>
+      <span class="item"><span style="display:inline-block;padding:0.04em 0.5em;background:#DAFBE1;color:#1A7F37;font-weight:600;border-radius:2px;font-family:'IBM Plex Mono',monospace;">+ added</span> by script</span>
+      <span class="item">
+        <svg width="32" height="14" viewBox="0 0 32 14" fill="none" stroke="#1A7F37" stroke-width="1.5" stroke-dasharray="3 2"><path d="M2 7 Q 16 1 30 7" /><path d="M26 4 L30 7 L26 10" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        symlink → target
+      </span>
+      <span class="item" style="font-style:italic;">italic = comment</span>
+    </div>
+
+    <script>
+      (function () {
+        var src = document.getElementById('symlink-source');
+        var dst = document.getElementById('symlink-target');
+        var svg = document.getElementById('symlink-overlay');
+        if (!src || !dst || !svg) return;
+        var wrap = svg.parentElement;
+
+        function draw() {
+          var wrapRect = wrap.getBoundingClientRect();
+          var srcRect = src.getBoundingClientRect();
+          var dstRect = dst.getBoundingClientRect();
+
+          // Start: left edge of the symlink span, vertical center.
+          var startX = srcRect.left - wrapRect.left;
+          var startY = srcRect.top - wrapRect.top + srcRect.height / 2;
+          // End: right edge of the target span, vertical center.
+          var endX = dstRect.right - wrapRect.left + 2;
+          var endY = dstRect.top - wrapRect.top + dstRect.height / 2;
+          // Curve out to the right past both endpoints.
+          var maxX = Math.max(startX, endX);
+          var ctrlX = maxX + 32;
+
+          var path = 'M ' + startX + ' ' + startY +
+                     ' C ' + ctrlX + ' ' + startY + ', ' +
+                             ctrlX + ' ' + endY + ', ' +
+                             endX + ' ' + endY;
+
+          svg.innerHTML =
+            '<defs>' +
+              '<marker id="ah" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">' +
+                '<path d="M0 0 L6 4 L0 8 z" fill="#1A7F37"/>' +
+              '</marker>' +
+            '</defs>' +
+            '<path d="' + path + '" stroke="#1A7F37" stroke-width="1.5" fill="none" ' +
+              'stroke-dasharray="4 3" stroke-linecap="round" marker-end="url(#ah)" />';
+
+          svg.setAttribute('width', wrapRect.width);
+          svg.setAttribute('height', wrapRect.height);
+          svg.setAttribute('viewBox', '0 0 ' + wrapRect.width + ' ' + wrapRect.height);
+        }
+
+        if (document.fonts && document.fonts.ready) {
+          document.fonts.ready.then(draw);
+        } else {
+          window.addEventListener('load', draw);
+        }
+        window.addEventListener('resize', draw);
+      })();
+    </script>
+
+  </main>
+</body>
+</html>

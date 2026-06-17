@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+set -uo pipefail
+
+# Gate check for pnpm v11 migration.
+# Exits 0 if all gates pass, non-zero on first failure.
+# Prints PASS/FAIL per gate so callers (human or LLM) can scan quickly.
+#
+# All hardening lives in pnpm-workspace.yaml (camelCase, YAML).
+# pnpm v10+ only reads auth/registry settings from .npmrc.
+# Source: https://pnpm.io/settings
+
+usage() {
+  cat <<'EOF'
+Usage: pnpm-migrate-gate [directory]
+       pnpm-migrate-gate --check-hardening [directory]
+
+Pre-flight check before migrating a Node.js project to pnpm v11.
+Checks the target directory (default: current directory) against all
+automatic gates. Exits 0 only if every gate passes.
+
+Subcommands:
+  --check-hardening   Assert pnpm-workspace.yaml hardening is intact:
+                      minimumReleaseAge >= 4320 present (stricter values such
+                      as 20160 pass), and no build-script
+                      weakening (strictDepBuilds: false / ignoreScripts: false
+                      — pnpm v11 denies unreviewed builds by default; the
+                      allowBuilds map is the only sanctioned exception path).
+                      Use mid-migration after any step that edits
+                      pnpm-workspace.yaml. Exits 2 on violation.
+
+Gates checked (full run):
+  1. pnpm installed and v11+
+  2. Node.js installed
+  3. package.json exists
+  4. Not already migrated (skip-if-done)
+  5. Git working tree clean (if git repo)
+  6. pnpm-workspace.yaml hardening keys (advisory, if file present)
+
+Exit codes:
+  0  All gates pass / hardening intact
+  1  One or more gates failed — do not proceed
+  2  Hardening violation — security key weakened or missing
+EOF
+}
+
+if [[ "${1:-}" == "--help" || "${1:-}" == "-h" ]]; then
+  usage
+  exit 0
+fi
+
+# yaml_min_age FILE MIN — top-level minimumReleaseAge present and >= MIN.
+# 4320 (3 days) is the floor; stricter repo policies (e.g. 20160 = 14 days)
+# pass. Weaker or missing fails.
+yaml_min_age() {
+  local file="$1" min="$2" age
+  age="$(grep -E '^minimumReleaseAge[[:space:]]*:[[:space:]]*[0-9]+[[:space:]]*(#.*)?$' "$file" \
+    | head -n1 | sed -E 's/^minimumReleaseAge[[:space:]]*:[[:space:]]*([0-9]+).*/\1/')"
+  [[ "$age" =~ ^[0-9]+$ ]] && [[ "$age" -ge "$min" ]]
+}
+
+# --check-hardening subcommand: lightweight mid-migration assertion.
+# Recomputes hardening status and exits 0 (intact) or 2 (violated).
+if [[ "${1:-}" == "--check-hardening" ]]; then
+  CHK_TARGET="${2:-.}"
+  CHK_TARGET="$(cd "$CHK_TARGET" 2>/dev/null && pwd -P)" || {
+    echo "FAIL: target directory does not exist: ${2:-.}"
+    exit 2
+  }
+  if [[ ! -f "$CHK_TARGET/pnpm-workspace.yaml" ]]; then
+    echo "FAIL: pnpm-workspace.yaml does not exist in $CHK_TARGET"
+    exit 2
+  fi
+  CHK_BAD=""
+  yaml_min_age "$CHK_TARGET/pnpm-workspace.yaml" 4320 \
+    || CHK_BAD="$CHK_BAD minimumReleaseAge-below-4320-or-missing"
+  # Build-script policy: v11 denies unreviewed builds by default. These keys
+  # weaken that default and must never appear.
+  grep -qE "^strictDepBuilds[[:space:]]*:[[:space:]]*false[[:space:]]*(#.*)?$" "$CHK_TARGET/pnpm-workspace.yaml" \
+    && CHK_BAD="$CHK_BAD strictDepBuilds:false-present"
+  grep -qE "^ignoreScripts[[:space:]]*:[[:space:]]*false[[:space:]]*(#.*)?$" "$CHK_TARGET/pnpm-workspace.yaml" \
+    && CHK_BAD="$CHK_BAD ignoreScripts:false-present"
+  if [[ -n "$CHK_BAD" ]]; then
+    echo "HARDENING VIOLATION:$CHK_BAD"
+    echo "Do NOT proceed. Restore correct values before continuing."
+    exit 2
+  fi
+  echo "HARDENING INTACT: minimumReleaseAge>=4320, build-script deny-by-default unweakened"
+  exit 0
+fi
+
+TARGET="${1:-.}"
+TARGET="$(cd "$TARGET" 2>/dev/null && pwd -P)" || {
+  echo "FAIL: target directory does not exist: ${1:-.}"
+  exit 1
+}
+FAILED=0
+
+# gate() — runs the check, captures rc explicitly so set -e is not gated
+# off by `if "$@"; then`. Hardens against the classic bash trap where
+# unexpected failures inside a check are silently swallowed.
+gate() {
+  local name="$1"
+  shift
+  local rc=0
+  "$@" || rc=$?
+  if [[ "$rc" -eq 0 ]]; then
+    echo "PASS: $name"
+  else
+    echo "FAIL: $name"
+    FAILED=1
+  fi
+}
+
+# yaml_has_pair — anchored top-level "key: value" check on pnpm-workspace.yaml.
+# `^${key}` requires column-0 (top-level YAML), so a key nested under another
+# block is not matched. Trailing YAML comment (`# ...`) optionally consumed.
+# Values are interpolated into the regex — callers must pass regex-safe literals
+# (current values: true, integer, identifier).
+yaml_has_pair() {
+  local key="$1" value="$2"
+  grep -qE "^${key}[[:space:]]*:[[:space:]]*${value}[[:space:]]*(#.*)?$" "$TARGET/pnpm-workspace.yaml"
+}
+
+# Precompute hardening status once. Gate 4 reuses, gate 6 reuses + reports.
+# minimumReleaseAge is the one required key. Build scripts are deny-by-default
+# on pnpm v11 (strictDepBuilds), so the gate checks for WEAKENING keys instead
+# (strictDepBuilds: false / ignoreScripts: false); the allowBuilds map is the
+# sanctioned exception path and is not gated. nodeLinker is a layout choice
+# (hoisted for yarn-flat migration, isolated/default for pnpm-strict). LLM
+# decides which on a per-repo basis; gate does not enforce.
+HARDENING_MISSING=""
+HARDENING_FILE_PRESENT=0
+compute_hardening_status() {
+  [[ -f "$TARGET/pnpm-workspace.yaml" ]] || return 0
+  HARDENING_FILE_PRESENT=1
+  yaml_min_age "$TARGET/pnpm-workspace.yaml" 4320 || HARDENING_MISSING="$HARDENING_MISSING minimumReleaseAge-below-4320-or-missing"
+  yaml_has_pair strictDepBuilds    false   && HARDENING_MISSING="$HARDENING_MISSING strictDepBuilds:false-present"
+  yaml_has_pair ignoreScripts      false   && HARDENING_MISSING="$HARDENING_MISSING ignoreScripts:false-present"
+  return 0
+}
+compute_hardening_status
+
+# Gate 1: pnpm installed and v11+
+check_pnpm_version() {
+  # Run from / to bypass any project-level corepack packageManager enforcement
+  # (e.g. a `"packageManager": "yarn@..."` in the target's package.json blocks
+  # `pnpm --version` from running inside the project). / has no package.json,
+  # so corepack falls back to the globally-activated pnpm.
+  local pnpm_version_raw pnpm_version_stable major
+  pnpm_version_raw="$(cd / && pnpm --version 2>/dev/null)" || return 1
+  pnpm_version_stable="${pnpm_version_raw%%-*}"
+  major="${pnpm_version_stable%%.*}"
+  [[ "$major" =~ ^[0-9]+$ ]] || return 1
+  [[ "$major" -ge 11 ]]
+}
+gate "pnpm installed and v11+" check_pnpm_version
+
+# Gate 2: Node.js installed
+check_node() {
+  node --version >/dev/null 2>&1
+}
+gate "Node.js installed" check_node
+
+# Gate 3: package.json exists
+check_package_json() {
+  [[ -f "$TARGET/package.json" ]]
+}
+gate "package.json exists in $TARGET" check_package_json
+
+# Gate 4: skip-if-done.
+# Returns 0 (PASS = proceed with migration) UNLESS we can prove the repo
+# is fully migrated:
+#   - package.json has "packageManager": "pnpm@11..."
+#   - pnpm-workspace.yaml has minimumReleaseAge and no weakening keys
+# Then returns 1 (FAIL = stop, already done).
+check_already_migrated() {
+  [[ -f "$TARGET/package.json" ]] || return 0
+  grep -qE '"packageManager"[[:space:]]*:[[:space:]]*"pnpm@11(\.|")' "$TARGET/package.json" || return 0
+  [[ "$HARDENING_FILE_PRESENT" -eq 1 ]] || return 0
+  [[ -z "$HARDENING_MISSING" ]] || return 0
+  return 1
+}
+gate "not already migrated" check_already_migrated
+
+# Gate 5: Git working tree clean (if git repo)
+# Uses -uno to ignore untracked files — they can't be "mixed into the
+# migration commit" unless explicitly staged, so they're not a risk.
+# This avoids false-positives from .npmrc symlinks, npm-link receipts,
+# and other gitignored-candidate files from prior setup steps.
+check_git_clean() {
+  if git -C "$TARGET" rev-parse --git-dir >/dev/null 2>&1; then
+    local status
+    status="$(git -C "$TARGET" status --porcelain -uno 2>/dev/null)"
+    [[ -z "$status" ]]
+  else
+    return 0
+  fi
+}
+gate "git working tree clean (or not a git repo)" check_git_clean
+
+# Gate 6: pnpm-workspace.yaml hardening keys (advisory).
+# Only fires if the file exists; otherwise gate is a no-op pass.
+check_workspace_yaml_hardening() {
+  [[ "$HARDENING_FILE_PRESENT" -eq 1 ]] || return 0
+  if [[ -n "$HARDENING_MISSING" ]]; then
+    echo "  ↳ pnpm-workspace.yaml missing or wrong value for:$HARDENING_MISSING"
+    return 1
+  fi
+  return 0
+}
+gate "pnpm-workspace.yaml hardening keys" check_workspace_yaml_hardening
+
+echo ""
+if [[ "$FAILED" -eq 0 ]]; then
+  echo "All gates passed — safe to proceed with pnpm v11 migration."
+  exit 0
+else
+  echo "One or more gates FAILED — do not proceed. Fix the issues above first."
+  exit 1
+fi

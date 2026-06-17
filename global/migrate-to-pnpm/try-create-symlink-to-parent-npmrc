@@ -1,0 +1,228 @@
+#!/usr/bin/env bash
+# try-create-symlink-to-parent-npmrc — report (dry-run) or execute (--apply)
+# the parent-directory .npmrc symlink pattern. Names/paths only — never opens or
+# reads .npmrc contents (secrets defence). Idempotent. Always safe to run
+# in dry-run mode against any directory.
+#
+# Rules (parent dir only — does NOT walk further ancestors):
+#   PARENT = parent(repo)
+#   PARENT/.npmrc — parent-dir auth/registry config (real file, per-machine;
+#                   often an org's shared config, but the script does not assume so)
+#   repo/.npmrc   — symlink to PARENT/.npmrc when pattern is active
+#   repo/npm-link — per-machine receipt holding the target's absolute path
+#                   (gitignored — does not travel via git)
+#
+# Cases:
+# 1. PARENT/.npmrc absent + npm-link absent     → no-op.
+# 2. PARENT/.npmrc absent + npm-link present    → broken receipt, warn.
+# 3. PARENT/.npmrc present + repo/.npmrc absent → would (or does) symlink +
+#                                                  receipt + gitignore.
+# 4. repo/.npmrc symlinks to PARENT/.npmrc      → ensure receipt + gitignore.
+# 5. repo/.npmrc symlinks elsewhere             → warn, no action.
+# 6. repo/.npmrc is a real file                 → warn shadow, no action.
+#
+# Usage:
+#   try-create-symlink-to-parent-npmrc [--apply] [directory]
+#   default directory = $PWD ; default mode = dry-run
+
+APPLY=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --apply) APPLY=1; shift ;;
+    -h|--help)
+      sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+      exit 0
+      ;;
+    *) break ;;
+  esac
+done
+
+REPO="${1:-$PWD}"
+REPO="$(cd "$REPO" 2>/dev/null && pwd -P)" || {
+  echo "try-create-symlink-to-parent-npmrc: cannot resolve ${1:-$PWD}" >&2
+  exit 1
+}
+PARENT="$(cd "$REPO/.." 2>/dev/null && pwd -P)" || {
+  echo "try-create-symlink-to-parent-npmrc: no parent for $REPO" >&2
+  exit 1
+}
+
+# Basename is overridable for tests only (so fixtures don't write real
+# .npmrc files and trip the secret-defence hook). Production = default.
+NPMRC_BASENAME="${NPMRC_BASENAME:-.npmrc}"
+
+PARENT_NPMRC="$PARENT/$NPMRC_BASENAME"
+REPO_NPMRC="$REPO/$NPMRC_BASENAME"
+RECEIPT="$REPO/npm-link"
+GITIGNORE="$REPO/.gitignore"
+
+if [ "$APPLY" = "1" ]; then MODE="[apply]"; else MODE="[dry-run]"; fi
+
+# ── Visual chrome (ANSI) ─────────────────────────────────────────────
+# Mirrors the colour/icon vocabulary of docs/npmrc-symlink.html so CLI
+# output and the explainer page tell the same story:
+#   ✅  reachable / ok
+#   ❌  miss / refuse
+#   +   addition (green, GitHub-diff feel)
+# Colour only when stdout is a TTY.
+DOC_URL="$HOME/.claude/skills/migrate-to-pnpm/docs/npmrc-symlink.html"
+
+if [ -t 1 ]; then
+  C_GREEN=$'\033[32m'
+  C_RED=$'\033[31m'
+  C_DIM=$'\033[2m'
+  C_BOLD=$'\033[1m'
+  C_RESET=$'\033[0m'
+else
+  C_GREEN= C_RED= C_DIM= C_BOLD= C_RESET=
+fi
+
+h1()       { printf '\n%s%s%s\n\n' "$C_BOLD" "$1" "$C_RESET"; }
+h1_err()   { printf '\n%s%s%s\n\n' "$C_BOLD" "$1" "$C_RESET" >&2; }
+ok()       { printf '  %s✅%s %s\n' "$C_GREEN" "$C_RESET" "$1"; }
+miss()     { printf '  %s❌%s %s\n' "$C_RED" "$C_RESET" "$1" >&2; }
+add()      { printf '  %s+%s %s%s%s\n' "$C_GREEN" "$C_RESET" "$C_GREEN" "$1" "$C_RESET"; }
+note()     { printf '  %s%s%s\n' "$C_DIM" "$1" "$C_RESET"; }
+note_err() { printf '  %s%s%s\n' "$C_DIM" "$1" "$C_RESET" >&2; }
+kv()       { printf '  %s%-7s%s %s\n' "$C_DIM" "$1" "$C_RESET" "$2"; }
+link()     { printf '\n  %sDetails: file://%s%s\n\n' "$C_DIM" "$1" "$C_RESET"; }
+link_err() { printf '\n  %sDetails: file://%s%s\n\n' "$C_DIM" "$1" "$C_RESET" >&2; }
+
+# ── Setup-step helpers (used in case 3 & 4) ──────────────────────────
+
+ensure_gitignore_entry() {
+  local entry="$1"
+  if [ ! -f "$GITIGNORE" ]; then
+    if [ "$APPLY" = "1" ]; then
+      printf '%s\n' "$entry" > "$GITIGNORE"
+      add ".gitignore created with: $entry"
+    else
+      add "would create .gitignore with: $entry"
+    fi
+    return
+  fi
+  if grep -qxF "$entry" "$GITIGNORE"; then
+    return
+  fi
+  if [ "$APPLY" = "1" ]; then
+    # Guards the trailing-no-newline footgun.
+    if [ -n "$(tail -c 1 "$GITIGNORE")" ]; then
+      printf '\n' >> "$GITIGNORE"
+    fi
+    printf '%s\n' "$entry" >> "$GITIGNORE"
+    add ".gitignore += $entry"
+  else
+    add "would add to .gitignore: $entry"
+  fi
+}
+
+write_receipt() {
+  if [ -f "$RECEIPT" ] && [ "$(cat "$RECEIPT" 2>/dev/null)" = "$PARENT_NPMRC" ]; then
+    return
+  fi
+  if [ "$APPLY" = "1" ]; then
+    printf '%s\n' "$PARENT_NPMRC" > "$RECEIPT"
+    add "wrote receipt: $RECEIPT → $PARENT_NPMRC"
+  else
+    add "would write receipt: $RECEIPT → $PARENT_NPMRC"
+  fi
+}
+
+create_symlink() {
+  if [ "$APPLY" = "1" ]; then
+    ln -s "$PARENT_NPMRC" "$REPO_NPMRC"
+    add "created symlink: $REPO_NPMRC → $PARENT_NPMRC"
+  else
+    add "would create symlink: $REPO_NPMRC → $PARENT_NPMRC"
+  fi
+}
+
+symlink_target_abs() {
+  local link="$1" raw abs d
+  raw="$(readlink "$link")"
+  case "$raw" in
+    /*) abs="$raw" ;;
+    *)  abs="$REPO/$raw" ;;
+  esac
+  d="$(cd "$(dirname "$abs")" 2>/dev/null && pwd -P)" || return 1
+  printf '%s/%s' "$d" "$(basename "$abs")"
+}
+
+# ── Case routing ─────────────────────────────────────────────────────
+
+# Case 1 & 2: parent .npmrc absent.
+if [ ! -e "$PARENT_NPMRC" ]; then
+  if [ -e "$RECEIPT" ]; then
+    # Case 2: broken receipt.
+    h1_err ".npmrc setup — broken receipt"
+    miss "$RECEIPT references $PARENT_NPMRC, but that file no longer exists."
+    note_err "Delete the receipt, or restore the parent .npmrc."
+    link_err "$DOC_URL"
+    exit 1
+  fi
+  # Case 1: no-op.
+  h1 ".npmrc setup — no-op"
+  note "No $PARENT_NPMRC found. Symlink pattern not applicable."
+  link "$DOC_URL"
+  exit 0
+fi
+
+# Case 4 & 5: repo/.npmrc is already a symlink.
+if [ -L "$REPO_NPMRC" ]; then
+  resolved="$(symlink_target_abs "$REPO_NPMRC")" || {
+    h1_err ".npmrc setup — unresolvable symlink"
+    miss "$REPO_NPMRC symlink does not resolve."
+    link_err "$DOC_URL"
+    exit 1
+  }
+  if [ "$resolved" = "$PARENT_NPMRC" ]; then
+    # Case 4: already correct. Top up receipt + gitignore.
+    h1 ".npmrc setup — already configured"
+    ok "ok: $REPO_NPMRC symlinks to $PARENT_NPMRC"
+    write_receipt
+    ensure_gitignore_entry "$NPMRC_BASENAME"
+    ensure_gitignore_entry "npm-link"
+    link "$DOC_URL"
+    exit 0
+  fi
+  # Case 5: wrong target.
+  h1_err ".npmrc setup — refusing to modify"
+  miss "$REPO_NPMRC symlinks to $resolved, not $PARENT_NPMRC."
+  note_err "Resolve manually if intentional."
+  link_err "$DOC_URL"
+  exit 1
+fi
+
+# Case 6: repo/.npmrc is a real file.
+if [ -e "$REPO_NPMRC" ]; then
+  h1_err ".npmrc setup — refusing to modify"
+  miss "$REPO_NPMRC is a real file shadowing $PARENT_NPMRC."
+  note_err "Delete $REPO_NPMRC then re-run if you want the symlink pattern."
+  link_err "$DOC_URL"
+  exit 1
+fi
+
+# Case 3: parent present, repo absent → plan or execute.
+if [ "$APPLY" = "1" ]; then
+  h1 ".npmrc setup — applying"
+else
+  h1 ".npmrc setup — dry run"
+fi
+kv "Parent:" "$PARENT_NPMRC"
+kv "Repo:"   "$REPO"
+printf '\n'
+
+create_symlink
+write_receipt
+ensure_gitignore_entry "$NPMRC_BASENAME"
+ensure_gitignore_entry "npm-link"
+
+if [ "$APPLY" = "1" ]; then
+  printf '\n'
+  ok "pnpm now reads the parent .npmrc via the project symlink."
+else
+  printf '\n'
+  note "Run with --apply to execute."
+fi
+link "$DOC_URL"
+exit 0

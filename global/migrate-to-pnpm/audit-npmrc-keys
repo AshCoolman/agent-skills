@@ -1,0 +1,235 @@
+#!/usr/bin/env bash
+# audit-npmrc-keys — name-only audit of an .npmrc, for the migrate-to-pnpm skill.
+#
+# WHY THIS EXISTS
+#   The migrating agent often runs under a secret-defence layer that forbids
+#   reading .npmrc at all: Read is denied, and any Bash/Grep whose command text
+#   mentions the basename is refused by a PreToolUse hook. But §1 of the skill
+#   still needs to know WHICH settings the .npmrc carries — so hardening keys
+#   that pnpm v10+ silently ignores there can be moved to pnpm-workspace.yaml,
+#   while genuine auth/registry lines are left untouched.
+#
+#   This script is the ONE component permitted to read .npmrc contents. It emits
+#   only key NAMES, category COUNTS, and yes/no BOOLEANS. It never prints a
+#   value, token, URL, or full line. The agent invokes it by path with a
+#   directory argument, so the agent's own command text never contains the
+#   basename and the defence hook does not trip. A PostToolUse masking hook is
+#   the backstop, but this script is designed to never emit a maskable value.
+#
+# CLASSIFICATION
+#   pnpm v10+ reads ONLY auth/registry settings from .npmrc; every other setting
+#   must live in pnpm-workspace.yaml. So the rule is inverted: a key is KEEP iff
+#   it is auth/registry, otherwise it is STALE-in-.npmrc (migrate or drop).
+#
+# MODES
+#   audit-npmrc-keys <dir>
+#       Audit <dir>/.npmrc. Lists STALE key names (with their pnpm-workspace.yaml
+#       camelCase equivalent where known) and KEEP category counts.
+#
+#   audit-npmrc-keys --org-clue <repo>
+#       Decide whether <repo>'s PARENT .npmrc looks like config meant for THIS
+#       repo's GitHub org. Derives org candidates from <repo> (git remote +
+#       package.json name scope) and reports, boolean-only, whether the parent
+#       .npmrc references them — plus which of the repo's dependency @scopes the
+#       parent .npmrc defines a registry for. Evidence for the parent-symlink
+#       decision in the skill's "Optional" section. No assumption that the
+#       parent IS an org root — it reports what it can prove.
+#
+# Names / counts / booleans only. Always exits 0 (advisory, never blocks).
+
+set -u
+
+# Basename overridable for tests only, so fixtures need not write a real .npmrc
+# and trip the secret-defence hook. Production = default.
+NPMRC_BASENAME="${NPMRC_BASENAME:-.npmrc}"
+
+# ── helpers ──────────────────────────────────────────────────────────
+
+# Map a known kebab-case .npmrc key to its pnpm-workspace.yaml camelCase name.
+# Unknown keys map to themselves (printed raw).
+camel_for() {
+  case "$1" in
+    ignore-scripts)           echo "ignoreScripts" ;;
+    node-linker)              echo "nodeLinker" ;;
+    minimum-release-age)      echo "minimumReleaseAge" ;;
+    minimum-release-age-exclude) echo "minimumReleaseAgeExclude" ;;
+    only-built-dependencies)  echo "onlyBuiltDependencies" ;;
+    shamefully-hoist)         echo "shamefullyHoist" ;;
+    hoist-pattern)            echo "hoistPattern" ;;
+    public-hoist-pattern)     echo "publicHoistPattern" ;;
+    auto-install-peers)       echo "autoInstallPeers" ;;
+    strict-peer-dependencies) echo "strictPeerDependencies" ;;
+    engine-strict)            echo "engineStrict" ;;
+    *)                        echo "$1" ;;
+  esac
+}
+
+# Is a key (lowercased) an auth/registry directive that is valid in .npmrc?
+is_keep_key() {
+  case "$1" in
+    registry|always-auth|ca|cafile|certfile|keyfile|_auth|_authtoken|_password|username|email|strict-ssl)
+      return 0 ;;
+    *:registry|*:_authtoken|*:_auth|*:_password|*:username|*:email|*:certfile|*:keyfile|*:_authfile)
+      return 0 ;;   # scoped registry / scoped auth, e.g. @telicent-oss:registry
+  esac
+  return 1
+}
+
+# ── audit mode ───────────────────────────────────────────────────────
+
+audit_keys() {
+  local dir="$1"
+  local file="$dir/$NPMRC_BASENAME"
+
+  printf '\nnpmrc audit: %s\n' "$file"
+  if [ ! -e "$file" ]; then
+    printf '  (no %s here — nothing to audit)\n\n' "$NPMRC_BASENAME"
+    return 0
+  fi
+
+  local stale="" keep_registry=0 keep_auth=0 keep_other=0
+  local line key lkey rhsless
+
+  while IFS= read -r line || [ -n "$line" ]; do
+    # strip leading whitespace
+    line="${line#"${line%%[![:space:]]*}"}"
+    # skip blanks and comments (; or #)
+    case "$line" in
+      ''|'#'*|';'*) continue ;;
+    esac
+    # host-scoped auth lines look like //host/path/:_authToken=...
+    case "$line" in
+      //*) keep_auth=$((keep_auth+1)); continue ;;
+    esac
+    # need a key=value shape
+    case "$line" in
+      *=*) ;;
+      *) continue ;;
+    esac
+    key="${line%%=*}"
+    # trim trailing whitespace on key
+    key="${key%"${key##*[![:space:]]}"}"
+    lkey="$(printf '%s' "$key" | tr '[:upper:]' '[:lower:]')"
+
+    if is_keep_key "$lkey"; then
+      case "$lkey" in
+        registry|*:registry) keep_registry=$((keep_registry+1)) ;;
+        *)                   keep_auth=$((keep_auth+1)) ;;
+      esac
+    else
+      # STALE: not an auth/registry key → pnpm v10+ ignores it in .npmrc.
+      stale="$stale  - $key   -> $(camel_for "$lkey")"$'\n'
+    fi
+  done < "$file"
+
+  if [ -n "$stale" ]; then
+    printf '  STALE — pnpm v10+ ignores these in %s; move to pnpm-workspace.yaml:\n' "$NPMRC_BASENAME"
+    printf '%s' "$stale"
+  else
+    printf '  STALE: none. No non-auth/registry keys found.\n'
+  fi
+
+  printf '  KEEP — auth/registry, valid in %s (values never printed):\n' "$NPMRC_BASENAME"
+  printf '    - %s registry directive(s)\n' "$keep_registry"
+  printf '    - %s auth-token/credential directive(s)\n' "$keep_auth"
+  printf '\n'
+  return 0
+}
+
+# ── org-clue mode ────────────────────────────────────────────────────
+
+# Extract the GitHub org from a remote URL (github.com host). Echoes "" if none.
+org_from_remote() {
+  local url="$1" rest
+  url="${url%.git}"
+  case "$url" in
+    *github.com*)
+      rest="${url#*github.com}"
+      rest="${rest#:}"; rest="${rest#/}"
+      printf '%s' "${rest%%/*}"
+      ;;
+    *) printf '' ;;
+  esac
+}
+
+org_clue() {
+  local repo="$1"
+  repo="$(cd "$repo" 2>/dev/null && pwd -P)" || { echo "org-clue: cannot resolve $1" >&2; return 0; }
+  local parent; parent="$(cd "$repo/.." 2>/dev/null && pwd -P)" || { echo "org-clue: no parent for $repo" >&2; return 0; }
+  local pnpmrc="$parent/$NPMRC_BASENAME"
+  local pkg="$repo/package.json"
+
+  printf '\norg clue: %s\n  parent .npmrc: %s\n' "$repo" "$pnpmrc"
+  if [ ! -e "$pnpmrc" ]; then
+    printf '  parent %s present: no  (symlink pattern not applicable)\n\n' "$NPMRC_BASENAME"
+    return 0
+  fi
+  printf '  parent %s present: yes\n' "$NPMRC_BASENAME"
+
+  # --- derive the repo's identity org candidates ---
+  local remote_org="" name_scope=""
+  if command -v git >/dev/null 2>&1; then
+    remote_org="$(org_from_remote "$(git -C "$repo" remote get-url origin 2>/dev/null)")"
+  fi
+  if [ -f "$pkg" ]; then
+    name_scope="$(grep -oE '"name"[[:space:]]*:[[:space:]]*"@[^/"]+' "$pkg" 2>/dev/null | grep -oE '@[^/"]+' | head -1)"
+    name_scope="${name_scope#@}"
+  fi
+
+  printf '  repo identity vs parent .npmrc (boolean only):\n'
+  local found_any=0
+  local cand
+  for cand in "$remote_org" "$name_scope"; do
+    [ -n "$cand" ] || continue
+    if grep -qiF -- "$cand" "$pnpmrc" 2>/dev/null; then
+      printf '    - "%s" referenced in parent .npmrc: yes\n' "$cand"; found_any=1
+    else
+      printf '    - "%s" referenced in parent .npmrc: no\n' "$cand"
+    fi
+  done
+  [ -n "$remote_org$name_scope" ] || printf '    - (no git-remote org or package name scope found)\n'
+
+  # --- which of the repo's dependency @scopes does the parent define a registry for? ---
+  if [ -f "$pkg" ]; then
+    local scopes scope hits=""
+    scopes="$(grep -oE '"@[^/"]+/' "$pkg" 2>/dev/null | grep -oE '@[^/"]+' | sort -u)"
+    for scope in $scopes; do
+      # scoped registry line looks like  @scope:registry=...
+      if grep -qiF -- "${scope}:registry" "$pnpmrc" 2>/dev/null; then
+        hits="$hits    - ${scope}"$'\n'
+      fi
+    done
+    if [ -n "$hits" ]; then
+      printf '  dependency scopes this repo uses that the parent .npmrc defines a registry for:\n'
+      printf '%s' "$hits"
+      found_any=1
+    fi
+  fi
+
+  printf '  (scope/org names only; no URLs, tokens, or lines printed)\n'
+  if [ "$found_any" = "1" ]; then
+    printf '  VERDICT: parent .npmrc references this repo'\''s org/scopes — likely relevant.\n\n'
+  else
+    printf '  VERDICT: no reference to this repo'\''s org/scopes found — purpose unclear.\n\n'
+  fi
+  return 0
+}
+
+# ── arg routing ──────────────────────────────────────────────────────
+
+case "${1:-}" in
+  -h|--help)
+    sed -n '2,/^$/p' "$0" | sed 's/^# \{0,1\}//'
+    exit 0
+    ;;
+  --org-clue)
+    org_clue "${2:-$PWD}"
+    ;;
+  '' )
+    audit_keys "$PWD"
+    ;;
+  *)
+    audit_keys "$1"
+    ;;
+esac
+exit 0

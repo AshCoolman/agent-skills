@@ -1,0 +1,74 @@
+#!/usr/bin/env bash
+# pnpm-walk-warning — list config files yarn-classic would have read but pnpm
+# does not. Yarn walks every ancestor of cwd to /; pnpm reads only project
+# (cwd), user ($HOME/.npmrc), global, and builtin. This script surfaces the
+# divergence so the user knows which prior-yarn-active configs are now silent.
+#
+# Names/paths only. Never opens or reads file contents. Always exits 0.
+# Usage: pnpm-walk-warning [directory]   (defaults to $PWD)
+
+REPO="${1:-$PWD}"
+REPO="$(cd "$REPO" 2>/dev/null && pwd -P)" || {
+  echo "pnpm-walk-warning: cannot resolve ${1:-$PWD}" >&2
+  exit 0
+}
+HOME_R="$(cd "$HOME" && pwd -P)"
+
+# Basenames overridable for tests only (so fixtures don't write real
+# .npmrc / .yarnrc files and trip the secret-defence hook). Production = defaults.
+NPMRC_BASENAME="${NPMRC_BASENAME:-.npmrc}"
+YARNRC_NAMES="${YARNRC_NAMES:-.yarnrc .yarnrc.yml}"
+
+# If the repo's .npmrc is a symlink, follow it once to get the parent-dir target.
+# That target IS read by pnpm (as project .npmrc via symlink-deref) so it must
+# not be warned about. Resolve via cd-into-dirname + basename to avoid realpath.
+LINK_TARGET=""
+if [ -L "$REPO/$NPMRC_BASENAME" ]; then
+  raw="$(readlink "$REPO/$NPMRC_BASENAME")"
+  case "$raw" in
+    /*) abs="$raw" ;;
+    *)  abs="$REPO/$raw" ;;
+  esac
+  if d="$(cd "$(dirname "$abs")" 2>/dev/null && pwd -P)"; then
+    LINK_TARGET="$d/$(basename "$abs")"
+  fi
+fi
+
+count=0
+output=""
+
+add() {
+  output="$output  - $1"$'\n'
+  count=$((count+1))
+}
+
+cur="$(dirname "$REPO")"
+while :; do
+  # Skip $HOME — pnpm reads $HOME/$NPMRC_BASENAME anyway.
+  if [ "$cur" != "$HOME_R" ]; then
+    # .npmrc here is only a divergence if it is NOT what the repo symlink points at.
+    if [ -e "$cur/$NPMRC_BASENAME" ] && [ "$cur/$NPMRC_BASENAME" != "$LINK_TARGET" ]; then
+      add "$cur/$NPMRC_BASENAME"
+    fi
+    # .yarnrc / .yarnrc.yml are always yarn-only — pnpm never reads them.
+    for name in $YARNRC_NAMES; do
+      [ -e "$cur/$name" ] && add "$cur/$name"
+    done
+  fi
+  next="$(dirname "$cur")"
+  [ "$next" = "$cur" ] && break
+  cur="$next"
+done
+
+# /etc/$NPMRC_BASENAME — yarn/npm builtin location, pnpm does not read it.
+[ -e "/etc/$NPMRC_BASENAME" ] && add "/etc/$NPMRC_BASENAME"
+
+if [ "$count" -eq 0 ]; then
+  exit 0
+fi
+
+echo "pnpm-walk-warning: yarn used to read these; pnpm does not."
+echo "Review / prune / fold into the shared parent .npmrc if relevant:"
+printf '%s' "$output"
+
+exit 0
