@@ -1,0 +1,11 @@
+# Vector DB scratch files (generated, not source)
+ruvector.db
+**/ruvector.db
+
+# Local scratch + commit-plan working state
+tmp/
+commit-plan/
+commit-plan.gitignored/
+
+# macOS
+.DS_Store
