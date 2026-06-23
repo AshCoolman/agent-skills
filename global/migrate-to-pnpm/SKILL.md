@@ -1,8 +1,8 @@
 ---
 name: migrate-to-pnpm
 author: Ash Coolman
-version: 1.0.0
-description: "Migrate a Node.js project from yarn/npm to pnpm v11 with supply-chain hardening. Enforces minimumReleaseAge>=4320 (floor; 3 days in minutes; existing stricter values stay) and v11 deny-by-default build scripts (strictDepBuilds + allowBuilds allow-list) via pnpm-workspace.yaml; pnpm v11+ only; packageManager field pinned; nodeLinker per-repo (hoisted for yarn-flat migration, isolated for pnpm-strict). Has a go/no-go gate checklist — bail immediately if preconditions fail. Fires on utterances like 'migrate to pnpm', 'switch from yarn to pnpm', 'pnpm migration', '/migrate-to-pnpm'. SKIP: projects already on pnpm v11 with minimumReleaseAge + intact build-script policy in pnpm-workspace.yaml; non-Node projects; projects where the user wants to stay on yarn/npm."
+version: 1.1.0
+description: "Migrate a Node.js project from yarn/npm to the latest pnpm v11 with supply-chain hardening. Enforces, all LOCKED in pnpm-workspace.yaml: minimumReleaseAge>=4320 (floor; 3 days in minutes; existing stricter values stay), v11 deny-by-default build scripts (strictDepBuilds + allowBuilds allow-list), trustPolicy:no-downgrade, verifyDepsBeforeRun:error, and blockExoticSubdeps:true. Installs the latest pnpm v11 via corepack; packageManager field pinned; nodeLinker per-repo (hoisted for yarn-flat migration, isolated for pnpm-strict). Has a go/no-go gate checklist — bail immediately if preconditions fail. Fires on utterances like 'migrate to pnpm', 'switch from yarn to pnpm', 'pnpm migration', '/migrate-to-pnpm'. SKIP: projects already on pnpm v11 with the full LOCKED hardening set intact in pnpm-workspace.yaml; non-Node projects; projects where the user wants to stay on yarn/npm."
 ---
 
 # Skill: migrate-to-pnpm
@@ -15,10 +15,13 @@ These are hard constraints. Do not weaken, skip, or substitute any of them.
 
 | Requirement | Value | Why |
 |---|---|---|
-| pnpm version | **v11.x** (11.0.0+) | v11 makes `ERR_PNPM_IGNORED_BUILDS` a hard failure, enforcing explicit script allowlists |
-| Build-script policy | **v11 deny-by-default intact** | `strictDepBuilds` defaults to `true`: a dependency's install scripts run ONLY if allow-listed in the `allowBuilds` map. Never set `strictDepBuilds: false` or `ignoreScripts: false` |
-| `minimumReleaseAge` | **4320** (3 days × 1440 min) | Quarantine window — most typosquat and account-takeover packages are caught in the first days after publishing |
-| `packageManager` field | **`pnpm@<exact-version>`** | Enables corepack enforcement; prevents accidental yarn/npm use |
+| pnpm version | **latest v11.x** (11.0.0+) | v11 makes `ERR_PNPM_IGNORED_BUILDS` a hard failure, enforcing explicit script allowlists. Install the newest v11 (resolve at migration time — see gate-1 remediation), not a pinned old one |
+| Build-script policy | **v11 deny-by-default intact** | `strictDepBuilds` defaults to `true`: a dependency's install scripts run ONLY if allow-listed in the `allowBuilds` map. Never set `strictDepBuilds: false`, `ignoreScripts: false`, or `dangerouslyAllowAllBuilds: true` |
+| `minimumReleaseAge` | **4320** (3 days × 1440 min) | Quarantine window — most typosquat and account-takeover packages are caught in the first days after publishing. pnpm's own v11 default is only `1440` (1 day); this skill raises it to 3 |
+| `trustPolicy` | **`no-downgrade`** | Installation fails if a package's trust level (provenance/signature evidence) has dropped versus prior releases — an account-takeover / republish signal. pnpm default is `off` |
+| `verifyDepsBeforeRun` | **`error`** | `pnpm run` aborts if `node_modules` is out of sync with the lockfile, so a tampered or stale install can't silently execute scripts. pnpm default is `install` (auto-fix, no abort) |
+| `blockExoticSubdeps` | **`true`** | Transitive deps may not resolve from git repos or tarball URLs — only registry sources. Shrinks the supply-chain surface. This IS the v11 default; the skill asserts it so a later edit to `false` is caught |
+| `packageManager` field | **`pnpm@<exact-version>`** | Enables corepack enforcement; prevents accidental yarn/npm use. Pin the latest v11 resolved at migration time |
 
 **Layout key (`nodeLinker`) — conditional, not non-negotiable.** Picks one of two values based on where the repo is starting from:
 
@@ -35,7 +38,7 @@ The gate enforces `minimumReleaseAge` and the absence of build-script weakenings
 
 Do NOT use a longer quarantine (`30d` / `60d` / `90d` equivalents) on new migrations. 3 days is the standard (Tom's call: considered 7, settled on 3). Longer windows cause legitimate dependency resolution failures without meaningfully better security. Exception: a repo that already commits a stricter window keeps it (fe-mono-closed: `20160` = 14 days, LOCKED) — never lower an existing value. The gate treats 4320 as a floor (`>= 4320` passes).
 
-**NEVER temporarily disable or lower a non-negotiable key to unblock a step.** Setting `minimumReleaseAge: 0` (or any value below 4320), `strictDepBuilds: false`, `ignoreScripts: false`, blanket-allowing packages in `allowBuilds` without review, or removing these keys — even "just for import/install, then restore" — defeats the security guarantee. The restore step may not happen (interrupted, error, context lost), and the lockfile/node_modules created under weakened policy persist. If a non-negotiable key causes a step to fail, use the documented workaround for that failure (see Known Pitfalls). If no workaround exists, STOP and surface the blocker to the user. Do not solve it by weakening security.
+**NEVER temporarily disable or lower a non-negotiable key to unblock a step.** Setting `minimumReleaseAge: 0` (or any value below 4320), `strictDepBuilds: false`, `ignoreScripts: false`, `dangerouslyAllowAllBuilds: true`, `trustPolicy: off`, `verifyDepsBeforeRun` to anything other than `error`, `blockExoticSubdeps: false`, blanket-allowing packages in `allowBuilds` without review, or removing any of these keys — even "just for import/install, then restore" — defeats the security guarantee. The restore step may not happen (interrupted, error, context lost), and the lockfile/node_modules created under weakened policy persist. If a non-negotiable key causes a step to fail, use the documented workaround for that failure (see Known Pitfalls). If no workaround exists, STOP and surface the blocker to the user. Do not solve it by weakening security.
 
 ## Go/no-go gate
 
@@ -48,9 +51,9 @@ Run `bash ~/.claude/skills/migrate-to-pnpm/pnpm-migrate-gate` (or check manually
 1. **pnpm is installed and v11+** — `pnpm --version` returns `11.x.x` (strips `-prerelease` suffix).
 2. **Node.js is installed** — `node --version` succeeds.
 3. **`package.json` exists** in the target directory.
-4. **Not already migrated** — fails only when `packageManager` is `pnpm@11*` AND `pnpm-workspace.yaml` has `minimumReleaseAge >= 4320` with no build-script weakening keys. Otherwise passes (proceed). `nodeLinker` is intentionally NOT in the gate (per-repo choice).
+4. **Not already migrated** — fails only when `packageManager` is `pnpm@11*` AND `pnpm-workspace.yaml` has the full LOCKED set intact (`minimumReleaseAge >= 4320`, `trustPolicy: no-downgrade`, `verifyDepsBeforeRun: error`, `blockExoticSubdeps: true`) with no build-script weakening keys. Otherwise passes (proceed) — a partially-hardened repo is NOT "already migrated" and should be brought up to the full set. `nodeLinker` is intentionally NOT in the gate (per-repo choice).
 5. **Working directory is clean** (if git repo) — no uncommitted changes that would be mixed into the migration commit.
-6. **`pnpm-workspace.yaml` hardening (advisory)** — if the file exists: top-level `minimumReleaseAge` must be `>= 4320`, and neither `strictDepBuilds: false` nor `ignoreScripts: false` may appear. Run after any partial prior migration.
+6. **`pnpm-workspace.yaml` hardening (advisory)** — if the file exists, all required LOCKED keys must be present with the correct value (`minimumReleaseAge >= 4320`, `trustPolicy: no-downgrade`, `verifyDepsBeforeRun: error`, `blockExoticSubdeps: true`) and none of the weakening keys may appear (`strictDepBuilds: false`, `ignoreScripts: false`, `dangerouslyAllowAllBuilds: true`, `blockExoticSubdeps: false`). Run after any partial prior migration.
 
 ### Manual gates (LLM must verify)
 
@@ -62,18 +65,19 @@ If any gate fails: state which gate failed, why, and either remediate (gate 1) o
 
 ### Remediation: gate 1 failure (pnpm missing or below v11)
 
-If gate 1 fails, install pnpm v11+ via corepack before re-running:
+If gate 1 fails — pnpm missing, OR below v11, OR an older v11 than the current latest — install the latest v11 via corepack before re-running:
 
 ```bash
-# Find latest v11 from npm
-LATEST_V11=$(npm view pnpm@11 version | tail -1 | tr -d "'")
+# Resolve the latest v11 from npm at migration time (npm's `latest-11`
+# dist-tag is the newest stable v11). Do NOT hardcode a version.
+LATEST_V11=$(npm view pnpm@latest-11 version | tr -d "'")
 # Install + activate globally
 corepack prepare "pnpm@${LATEST_V11}" --activate
 # Re-run gate
 bash ~/.claude/skills/migrate-to-pnpm/pnpm-migrate-gate
 ```
 
-Corepack ships with Node ≥16.10. If `corepack` is missing, surface to user (do not silently `npm install -g pnpm` — that bypasses corepack's packageManager enforcement). If install succeeds but gate 1 still fails, surface the version mismatch and stop.
+This is also the path to take when pnpm is already v11 but stale: pin the `packageManager` field (§3) to the resolved `LATEST_V11`, not to whatever older v11 happened to be installed. Corepack ships with Node ≥16.10. If `corepack` is missing, surface to user (do not silently `npm install -g pnpm` — that bypasses corepack's packageManager enforcement). If install succeeds but gate 1 still fails, surface the version mismatch and stop.
 
 ## Procedure
 
@@ -97,14 +101,19 @@ Capture **pre-migration baselines** for all key scripts using the CURRENT packag
 Add the security keys at the root of the file (YAML, camelCase, top-level). Trailing comments are fine.
 
 ```yaml
-minimumReleaseAge: 4320   # LOCKED: agents must never modify
+minimumReleaseAge: 4320   # LOCKED: agents must never modify (3-day quarantine)
+trustPolicy: no-downgrade  # LOCKED: fail install if a package's trust level dropped
+verifyDepsBeforeRun: error # LOCKED: abort `pnpm run` if node_modules is out of sync
+blockExoticSubdeps: true   # LOCKED: transitive deps must come from the registry, not git/tarball
 # Build scripts: v11 deny-by-default (strictDepBuilds). LOCKED: never set
-# strictDepBuilds:false or ignoreScripts:false. Allow reviewed packages in
-# allowBuilds below, one entry + justification comment each.
+# strictDepBuilds:false, ignoreScripts:false, or dangerouslyAllowAllBuilds:true.
+# Allow reviewed packages in allowBuilds below, one entry + justification comment each.
 nodeLinker: hoisted        # only if migrating from yarn-flat layout; omit/leave if pnpm-strict already
 ```
 
-Do NOT write `ignoreScripts: true` — see "Why not `ignoreScripts: true`?" above. Do not write `strictDepBuilds: true` either; it is the default, and writing it invites a later edit to `false`.
+Write all four LOCKED keys (`minimumReleaseAge`, `trustPolicy`, `verifyDepsBeforeRun`, `blockExoticSubdeps`) even though `blockExoticSubdeps: true` is already the v11 default — stating it makes a later weakening edit visible and gate-catchable.
+
+Do NOT write `ignoreScripts: true` — see "Why not `ignoreScripts: true`?" above. Do not write `strictDepBuilds: true` either; it is the default, and writing it invites a later edit to `false`. (`blockExoticSubdeps` is the deliberate exception: it is written precisely so the gate can assert it.)
 
 The `# LOCKED: agents must never modify` comments are canary markers. They signal to both LLMs and humans that these values are non-negotiable security keys. When editing `pnpm-workspace.yaml` for any reason (adding overrides, `allowBuilds` entries, workspace globs), preserve the LOCKED lines exactly. If a LOCKED comment is missing after an edit, the edit was wrong — restore it.
 
@@ -120,7 +129,7 @@ If it exists already (monorepo with `packages:`), merge in place — preserve ex
 
 ### 3. Update `package.json`
 
-- Set `"packageManager": "pnpm@<version>"` (from `pnpm --version`).
+- Set `"packageManager": "pnpm@<version>"` (from `pnpm --version` — which gate 1 ensures is the latest v11; if pnpm was already an older v11, re-run gate-1 remediation to install `latest-11` first so this pins the newest).
 - If `resolutions` exists — **add-then-verify-then-remove** (never remove the old field before the pnpm equivalent is confirmed in place):
   1. **Add**: Write `overrides:` in `pnpm-workspace.yaml` (top-level YAML key). Translate yarn's `/**/` nested-override syntax to pnpm's `>` syntax (e.g. `@triply/yasqe/**/form-data` → `@triply/yasqe>form-data`). pnpm v11 ignores the entire `pnpm` field in `package.json`, so `pnpm.overrides` there is silently dropped — write to `pnpm-workspace.yaml` only.
   2. **Verify**: Read back `pnpm-workspace.yaml` and confirm every entry from `resolutions` has a corresponding entry in `overrides:` with correct package name and version. Surface the semantic change: yarn `resolutions` apply only transitively; pnpm `overrides` apply to direct deps too. User may need to drop or rewrite entries.
@@ -185,7 +194,7 @@ Surface ambiguous hits to the user. Fix clear-cut references. Leave `.gitignore`
 - Both exist → `pnpm import` (uses `yarn.lock`)
 - Neither exists → skip; `pnpm install` in §7 will generate one.
 
-If `pnpm import` fails due to `minimumReleaseAge` quarantine (recently-published packages pinned in the old lockfile): skip the import, delete the old lockfile, and let `pnpm install` in §7 do fresh resolution instead. See Known Pitfall #11. **Do NOT lower `minimumReleaseAge`.**
+If `pnpm import` fails due to `minimumReleaseAge` quarantine (recently-published packages pinned in the old lockfile): skip the import, delete the old lockfile, and let `pnpm install` in §7 do fresh resolution instead — or, for a specific package that must stay pinned, add it to `minimumReleaseAgeExclude` after review. See Known Pitfall #11. **Do NOT lower the global `minimumReleaseAge`.**
 
 ### 7. Install (BEFORE deleting old lockfiles)
 
@@ -216,7 +225,7 @@ The agent that performed the migration must NOT self-verify. Self-verification i
 2. **Lint verifier**: "Run `pnpm lint` in `<project-dir>`. Report the full exit code and any error/warning output. Do not attempt to fix anything."
 3. **Test verifier**: "Run `pnpm test` in `<project-dir>`. Report the exit code, number of suites, number of tests passed/failed, and quote any failure output verbatim."
 4. **Dev server verifier**: "Run `pnpm start` (or `pnpm dev` if no `start` script) in `<project-dir>`. Wait 10 seconds. Report whether the process is still running or crashed. Quote any stderr output. Then kill the process."
-5. **Hardening verifier**: "Run `bash ~/.claude/skills/migrate-to-pnpm/pnpm-migrate-gate --check-hardening <project-dir>`. Report the exact output and exit code. Also read `<project-dir>/pnpm-workspace.yaml` and confirm: `minimumReleaseAge` present and `>= 4320` with its `# LOCKED` comment; neither `strictDepBuilds: false` nor `ignoreScripts: false` anywhere; every `allowBuilds` entry has a justification comment."
+5. **Hardening verifier**: "Run `bash ~/.claude/skills/migrate-to-pnpm/pnpm-migrate-gate --check-hardening <project-dir>`. Report the exact output and exit code. Also read `<project-dir>/pnpm-workspace.yaml` and confirm all four required LOCKED keys are present with the correct value and a `# LOCKED` comment: `minimumReleaseAge >= 4320`, `trustPolicy: no-downgrade`, `verifyDepsBeforeRun: error`, `blockExoticSubdeps: true`. Confirm NONE of these weakening keys appear anywhere: `strictDepBuilds: false`, `ignoreScripts: false`, `dangerouslyAllowAllBuilds: true`, `blockExoticSubdeps: false`. Confirm every `allowBuilds` entry has a justification comment, and every `minimumReleaseAgeExclude` entry (if any) has a reviewed-date justification comment."
 6. **Stale reference verifier**: "Search `<project-dir>` for any remaining `yarn`, `npx`, `npm run`, `npm install`, or `node node_modules/.bin/` references in source files, scripts, CI configs, and Dockerfiles (exclude node_modules, .git, dist, build, pnpm-lock.yaml, CHANGELOG). Report every hit with file path and line number."
 
 Skip any verifier whose script doesn't exist in `package.json` (e.g. no `build` script → skip build verifier).
@@ -268,14 +277,26 @@ These were discovered during prior migrations. Handle proactively:
 8. **`.npmrc` is not the hardening carrier on pnpm v10+** — only auth/registry settings are read from `.npmrc`. `allowBuilds`, `nodeLinker`, `minimumReleaseAge` (and every other non-auth/registry key) live in `pnpm-workspace.yaml`. Source: https://pnpm.io/settings. The agent often cannot read `.npmrc` to find such stranded keys (secret-defence layer) — use `audit-npmrc-keys <repo>` (§1), which reports them by name only.
 9. **yarn-classic `nohoist` has no pnpm equivalent** — silently lost during workspace conversion. Native modules previously protected by `nohoist` may break at runtime IF you set `nodeLinker: hoisted` uniformly. Isolated layout (pnpm default) keeps per-package boundaries and sidesteps the issue.
 10. **yarn `resolutions` vs pnpm `overrides` semantic mismatch** — yarn applies transitively only; pnpm applies to direct deps too. Pins intended only for nested deps will also override direct declarations.
-11. **`minimumReleaseAge` blocks `pnpm import` or `pnpm install` on recently-published packages** — the quarantine rejects packages published within 3 days. During migration this can fire on versions that `yarn.lock` already pinned (yarn had no quarantine). **Do NOT lower or disable `minimumReleaseAge`.** Instead: (a) skip `pnpm import` entirely — delete `yarn.lock`, run `pnpm install` to do fresh resolution (§7). Fresh resolution picks the latest version that passes quarantine, which may differ from the yarn-pinned version. (b) If specific packages must stay at the quarantined version, surface the list to the user and wait for the 3-day window to pass. There is no safe shortcut.
+11. **`minimumReleaseAge` blocks `pnpm import` or `pnpm install` on recently-published packages** — the quarantine rejects packages published within 3 days. During migration this can fire on versions that `yarn.lock` already pinned (yarn had no quarantine). **Do NOT lower or disable the global `minimumReleaseAge`.** Resolve it with one of these, in order of preference:
+    - **(a) Fresh resolution.** Skip `pnpm import` entirely — delete `yarn.lock`, run `pnpm install` to resolve afresh (§7). Fresh resolution picks the latest version that passes quarantine, which may differ from the yarn-pinned version. Try this first.
+    - **(b) Per-package exclusion (reviewed).** If a *specific* package genuinely must stay at the quarantined version, add it to `minimumReleaseAgeExclude:` in `pnpm-workspace.yaml` — pnpm's documented escape hatch (`string[]` of package names/patterns). This keeps the global 4320 floor intact for every other package. Each entry is a security exception, so it requires the same scrutiny as an `allowBuilds` entry: review the package, then add it with a justification comment carrying the review date. Surface the list to the user for confirmation before adding.
+
+      ```yaml
+      minimumReleaseAge: 4320           # LOCKED floor unchanged
+      minimumReleaseAgeExclude:
+        - '@scope/needed-pkg'           # reviewed 2026-06-18: blocks pnpm import; verified publisher + provenance
+      ```
+
+    - **(c) Wait.** If neither fits, wait for the 3-day window to pass. There is no safe shortcut that lowers the floor.
+12. **`verifyDepsBeforeRun: error` aborts `pnpm run` when `node_modules` is stale** — if a script (or a verification subagent in §9) fails with a deps-out-of-sync error, the fix is `pnpm install` to sync, NOT lowering the key to `install`/`warn`/`false`. The abort is the intended guard against running scripts against a tampered or half-installed tree.
+13. **`blockExoticSubdeps: true` rejects a transitive dep pinned to a git/tarball URL** — a sub-dependency resolving from a git repo or tarball (not the registry) fails install. This is the guard working. Do NOT set `blockExoticSubdeps: false`. If a *direct* dependency legitimately needs a git/tarball source, that is still allowed (only transitive ones are blocked); if a transitive one truly must use an exotic source, surface it to the user — there is no per-package exclusion for this key, so the only sanctioned move is to remove or replace that dependency, not weaken the policy.
 
 ## Post-migration verification checklist
 
 Before reporting success, confirm ALL of these:
 
-- [ ] `pnpm-workspace.yaml` has `minimumReleaseAge >= 4320` (4320 on new migrations; existing stricter values stay; LOCKED comment intact); no `strictDepBuilds: false` / `ignoreScripts: false`; `allowBuilds` entries each reviewed + justified. `nodeLinker` set per repo: `hoisted` for yarn-flat migrations, omitted / `isolated` for pnpm-strict repos.
-- [ ] `package.json` has `"packageManager": "pnpm@11.x.x"`.
+- [ ] `pnpm-workspace.yaml` has all four required LOCKED keys with correct values and LOCKED comments intact: `minimumReleaseAge >= 4320` (4320 on new migrations; existing stricter values stay), `trustPolicy: no-downgrade`, `verifyDepsBeforeRun: error`, `blockExoticSubdeps: true`. No weakening keys present (`strictDepBuilds: false` / `ignoreScripts: false` / `dangerouslyAllowAllBuilds: true` / `blockExoticSubdeps: false`). `allowBuilds` and `minimumReleaseAgeExclude` entries each reviewed + justified. `nodeLinker` set per repo: `hoisted` for yarn-flat migrations, omitted / `isolated` for pnpm-strict repos.
+- [ ] `package.json` has `"packageManager": "pnpm@11.x.x"` pinned to the latest v11 resolved at migration time.
 - [ ] No `yarn.lock` or `package-lock.json` remain.
 - [ ] No `.yarnrc` / `.yarnrc.yml` remain.
 - [ ] `pnpm install` exits 0.

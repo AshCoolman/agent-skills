@@ -53,6 +53,13 @@ camel_for() {
     node-linker)              echo "nodeLinker" ;;
     minimum-release-age)      echo "minimumReleaseAge" ;;
     minimum-release-age-exclude) echo "minimumReleaseAgeExclude" ;;
+    trust-policy)             echo "trustPolicy" ;;
+    trust-policy-exclude)     echo "trustPolicyExclude" ;;
+    trust-policy-ignore-after) echo "trustPolicyIgnoreAfter" ;;
+    verify-deps-before-run)   echo "verifyDepsBeforeRun" ;;
+    block-exotic-subdeps)     echo "blockExoticSubdeps" ;;
+    strict-dep-builds)        echo "strictDepBuilds" ;;
+    dangerously-allow-all-builds) echo "dangerouslyAllowAllBuilds" ;;
     only-built-dependencies)  echo "onlyBuiltDependencies" ;;
     shamefully-hoist)         echo "shamefullyHoist" ;;
     hoist-pattern)            echo "hoistPattern" ;;

@@ -19,14 +19,18 @@ Checks the target directory (default: current directory) against all
 automatic gates. Exits 0 only if every gate passes.
 
 Subcommands:
-  --check-hardening   Assert pnpm-workspace.yaml hardening is intact:
-                      minimumReleaseAge >= 4320 present (stricter values such
-                      as 20160 pass), and no build-script
-                      weakening (strictDepBuilds: false / ignoreScripts: false
-                      — pnpm v11 denies unreviewed builds by default; the
-                      allowBuilds map is the only sanctioned exception path).
-                      Use mid-migration after any step that edits
-                      pnpm-workspace.yaml. Exits 2 on violation.
+  --check-hardening   Assert pnpm-workspace.yaml hardening is intact. Required
+                      keys must be present with the correct value:
+                        minimumReleaseAge >= 4320 (stricter values like 20160 pass)
+                        trustPolicy: no-downgrade
+                        verifyDepsBeforeRun: error
+                        blockExoticSubdeps: true
+                      Weakening keys must be absent (strictDepBuilds: false /
+                      ignoreScripts: false / dangerouslyAllowAllBuilds: true /
+                      blockExoticSubdeps: false) — pnpm v11 denies unreviewed
+                      builds by default; the allowBuilds map is the only
+                      sanctioned exception path. Use mid-migration after any
+                      step that edits pnpm-workspace.yaml. Exits 2 on violation.
 
 Gates checked (full run):
   1. pnpm installed and v11+
@@ -34,7 +38,9 @@ Gates checked (full run):
   3. package.json exists
   4. Not already migrated (skip-if-done)
   5. Git working tree clean (if git repo)
-  6. pnpm-workspace.yaml hardening keys (advisory, if file present)
+  6. pnpm-workspace.yaml hardening keys (advisory, if file present):
+     minimumReleaseAge>=4320, trustPolicy:no-downgrade,
+     verifyDepsBeforeRun:error, blockExoticSubdeps:true, no weakening keys
 
 Exit codes:
   0  All gates pass / hardening intact
@@ -58,6 +64,38 @@ yaml_min_age() {
   [[ "$age" =~ ^[0-9]+$ ]] && [[ "$age" -ge "$min" ]]
 }
 
+# yaml_pair_present FILE KEY VALUE — top-level "key: value" present (column 0,
+# optional trailing comment). VALUE is interpolated into the regex; callers
+# pass regex-safe literals.
+yaml_pair_present() {
+  local file="$1" key="$2" value="$3"
+  grep -qE "^${key}[[:space:]]*:[[:space:]]*${value}[[:space:]]*(#.*)?$" "$file"
+}
+
+# hardening_violations FILE — echo a space-prefixed list of every hardening
+# problem found in FILE, or nothing if intact. Single source of truth shared
+# by --check-hardening and the full-run gates so both paths stay in sync.
+#
+# Required LOCKED keys (must be present with the correct value):
+#   minimumReleaseAge >= 4320   trustPolicy: no-downgrade
+#   verifyDepsBeforeRun: error  blockExoticSubdeps: true
+# Forbidden weakening keys (must never appear):
+#   strictDepBuilds: false   ignoreScripts: false
+#   dangerouslyAllowAllBuilds: true   blockExoticSubdeps: false
+# The allowBuilds map is the sanctioned per-package exception and is not gated.
+hardening_violations() {
+  local file="$1" bad=""
+  yaml_min_age "$file" 4320                            || bad="$bad minimumReleaseAge-below-4320-or-missing"
+  yaml_pair_present "$file" trustPolicy        no-downgrade || bad="$bad trustPolicy-not-no-downgrade-or-missing"
+  yaml_pair_present "$file" verifyDepsBeforeRun error      || bad="$bad verifyDepsBeforeRun-not-error-or-missing"
+  yaml_pair_present "$file" blockExoticSubdeps  true       || bad="$bad blockExoticSubdeps-not-true-or-missing"
+  yaml_pair_present "$file" strictDepBuilds          false && bad="$bad strictDepBuilds:false-present"
+  yaml_pair_present "$file" ignoreScripts            false && bad="$bad ignoreScripts:false-present"
+  yaml_pair_present "$file" dangerouslyAllowAllBuilds true  && bad="$bad dangerouslyAllowAllBuilds:true-present"
+  yaml_pair_present "$file" blockExoticSubdeps       false && bad="$bad blockExoticSubdeps:false-present"
+  printf '%s' "$bad"
+}
+
 # --check-hardening subcommand: lightweight mid-migration assertion.
 # Recomputes hardening status and exits 0 (intact) or 2 (violated).
 if [[ "${1:-}" == "--check-hardening" ]]; then
@@ -70,21 +108,13 @@ if [[ "${1:-}" == "--check-hardening" ]]; then
     echo "FAIL: pnpm-workspace.yaml does not exist in $CHK_TARGET"
     exit 2
   fi
-  CHK_BAD=""
-  yaml_min_age "$CHK_TARGET/pnpm-workspace.yaml" 4320 \
-    || CHK_BAD="$CHK_BAD minimumReleaseAge-below-4320-or-missing"
-  # Build-script policy: v11 denies unreviewed builds by default. These keys
-  # weaken that default and must never appear.
-  grep -qE "^strictDepBuilds[[:space:]]*:[[:space:]]*false[[:space:]]*(#.*)?$" "$CHK_TARGET/pnpm-workspace.yaml" \
-    && CHK_BAD="$CHK_BAD strictDepBuilds:false-present"
-  grep -qE "^ignoreScripts[[:space:]]*:[[:space:]]*false[[:space:]]*(#.*)?$" "$CHK_TARGET/pnpm-workspace.yaml" \
-    && CHK_BAD="$CHK_BAD ignoreScripts:false-present"
+  CHK_BAD="$(hardening_violations "$CHK_TARGET/pnpm-workspace.yaml")"
   if [[ -n "$CHK_BAD" ]]; then
     echo "HARDENING VIOLATION:$CHK_BAD"
     echo "Do NOT proceed. Restore correct values before continuing."
     exit 2
   fi
-  echo "HARDENING INTACT: minimumReleaseAge>=4320, build-script deny-by-default unweakened"
+  echo "HARDENING INTACT: minimumReleaseAge>=4320, trustPolicy:no-downgrade, verifyDepsBeforeRun:error, blockExoticSubdeps:true, build-script deny-by-default unweakened"
   exit 0
 fi
 
@@ -111,31 +141,20 @@ gate() {
   fi
 }
 
-# yaml_has_pair — anchored top-level "key: value" check on pnpm-workspace.yaml.
-# `^${key}` requires column-0 (top-level YAML), so a key nested under another
-# block is not matched. Trailing YAML comment (`# ...`) optionally consumed.
-# Values are interpolated into the regex — callers must pass regex-safe literals
-# (current values: true, integer, identifier).
-yaml_has_pair() {
-  local key="$1" value="$2"
-  grep -qE "^${key}[[:space:]]*:[[:space:]]*${value}[[:space:]]*(#.*)?$" "$TARGET/pnpm-workspace.yaml"
-}
-
 # Precompute hardening status once. Gate 4 reuses, gate 6 reuses + reports.
-# minimumReleaseAge is the one required key. Build scripts are deny-by-default
-# on pnpm v11 (strictDepBuilds), so the gate checks for WEAKENING keys instead
-# (strictDepBuilds: false / ignoreScripts: false); the allowBuilds map is the
-# sanctioned exception path and is not gated. nodeLinker is a layout choice
-# (hoisted for yarn-flat migration, isolated/default for pnpm-strict). LLM
-# decides which on a per-repo basis; gate does not enforce.
+# hardening_violations() is the single source of truth for what counts as
+# hardened: required LOCKED keys (minimumReleaseAge >= 4320, trustPolicy:
+# no-downgrade, verifyDepsBeforeRun: error, blockExoticSubdeps: true) and
+# forbidden weakening keys. The allowBuilds map is the sanctioned per-package
+# exception and is not gated. nodeLinker is a layout choice (hoisted for
+# yarn-flat migration, isolated/default for pnpm-strict) the LLM decides
+# per-repo; the gate does not enforce it.
 HARDENING_MISSING=""
 HARDENING_FILE_PRESENT=0
 compute_hardening_status() {
   [[ -f "$TARGET/pnpm-workspace.yaml" ]] || return 0
   HARDENING_FILE_PRESENT=1
-  yaml_min_age "$TARGET/pnpm-workspace.yaml" 4320 || HARDENING_MISSING="$HARDENING_MISSING minimumReleaseAge-below-4320-or-missing"
-  yaml_has_pair strictDepBuilds    false   && HARDENING_MISSING="$HARDENING_MISSING strictDepBuilds:false-present"
-  yaml_has_pair ignoreScripts      false   && HARDENING_MISSING="$HARDENING_MISSING ignoreScripts:false-present"
+  HARDENING_MISSING="$(hardening_violations "$TARGET/pnpm-workspace.yaml")"
   return 0
 }
 compute_hardening_status
