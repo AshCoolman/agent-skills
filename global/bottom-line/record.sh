@@ -11,17 +11,29 @@ N="${1:-3}"
 out_dir="$HOME/.claude/bottom-line-requests"
 mkdir -p "$out_dir"
 
-# Active transcript = newest .jsonl in this project's transcript dir. Claude Code
-# names that dir after the cwd with '/' replaced by '-'.
-proj_dir="$HOME/.claude/projects/${PWD//\//-}"
-transcript="$(ls -t "$proj_dir"/*.jsonl 2>/dev/null | head -1 || true)"
-
-# Fall back to the newest transcript across all projects if the cwd-derived dir
-# is absent (e.g. the path contains characters encoded differently).
-if [ -z "$transcript" ]; then
-  transcript="$(ls -t "$HOME"/.claude/projects/*/*.jsonl 2>/dev/null | head -1 || true)"
+# Active transcript = the .jsonl named after THIS session's id. Claude Code
+# exports CLAUDE_CODE_SESSION_ID and names the transcript file <session-id>.jsonl,
+# so this binds to the live conversation deterministically. Do NOT guess from $PWD:
+# the cwd-to-dir encoding differs from a naive '/'->'-', so the guess essentially
+# never matched and the script silently fell back to the newest transcript of some
+# OTHER project — pulling an unrelated conversation. That was the bug.
+transcript=""
+if [ -n "${CLAUDE_CODE_SESSION_ID:-}" ]; then
+  transcript="$(find "$HOME/.claude/projects" -name "$CLAUDE_CODE_SESSION_ID.jsonl" 2>/dev/null | head -1 || true)"
 fi
-[ -n "$transcript" ] || { echo "bottom-line: no transcript found" >&2; exit 1; }
+
+# Fallback ONLY if the session id is unset/unfound: newest transcript in a project
+# dir whose name contains the current repo's folder name. Never a blind
+# newest-across-ALL-projects (that is exactly the cross-project leak above).
+if [ -z "$transcript" ]; then
+  repo_root="$(git rev-parse --show-toplevel 2>/dev/null || echo "$PWD")"
+  for d in "$HOME"/.claude/projects/*"${repo_root##*/}"*; do
+    [ -d "$d" ] || continue
+    cand="$(ls -t "$d"/*.jsonl 2>/dev/null | head -1 || true)"
+    [ -n "$cand" ] && { transcript="$cand"; break; }
+  done
+fi
+[ -n "$transcript" ] || { echo "bottom-line: no transcript found (CLAUDE_CODE_SESSION_ID unset and no repo-matched transcript)" >&2; exit 1; }
 
 stamp="$(date +%Y%m%d-%H%M%S)"
 out="$out_dir/$stamp.md"

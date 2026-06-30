@@ -1,8 +1,8 @@
 ---
 name: bottom-line
 author: Ash Coolman
-version: 3.0.0
-description: Snapshot the last 3 exchanges to ~/.claude/bottom-line-requests, then walk a no-context reader through the pending decisions one at a time, adapting each question to the prior answer. Use when the user invokes /bottom-line or asks to "bottom line this for a low-context human".
+version: 3.1.0
+description: Snapshot this session's recent exchanges to ~/.claude/bottom-line-requests, then walk a no-context reader through the pending decisions one at a time, each asked as a plain self-contained prose question adapted to the prior answer. Use when the user invokes /bottom-line or asks to "bottom line this for a low-context human".
 argument-hint: "[N exchanges — defaults to 3]"
 user-invocable: true
 disable-model-invocation: false
@@ -24,8 +24,8 @@ Snapshot the recent exchanges, then drive the pending decisions **one at a time*
 
 For each pending decision, in order:
 
-- Ask it with the **`AskUserQuestion` tool** — ONE question per call, so the turn genuinely blocks on the reader.
-- Put your recommended option **first** and append " (Recommended)" to its label.
+- **Ask ONE plain open question, in prose.** One question per turn, so the turn genuinely blocks on the reader. Default to prose, NOT `AskUserQuestion` — its fixed options usually miss the real answer, and a bare option label ("banner?", "selection.md?") reads as jargon the reader can't decode. Reserve `AskUserQuestion` for a genuine closed binary or a closed enum from the code; the moment an answer signals an option was wrong or missing, switch to prose and never re-offer the menu.
+- State your recommended pick in one short clause, then the question. No rationale unless it changes the answer.
 - **Wait for the answer. Read it.** Then decide the next question:
   - The answer may resolve, reorder, or delete a later decision — drop or rewrite it before asking.
   - The answer may spawn a new decision — insert it next.
@@ -33,11 +33,20 @@ For each pending decision, in order:
 
 One decision in flight at a time. Never batch. Never pre-ask a question whose relevance depends on an answer you don't have yet.
 
+## Write each question for a reader with zero context
+
+The reader reacts to THIS question alone — not your files, not the thread. Every question must stand on its own:
+
+- **Name the thing in plain words; never a bare referent.** Not "Banner contracts/selection.md?" but "Should I add an 'obsolete — see the new design' warning to the top of the old selection-contract file?" If a low-context reader can't say what a noun points to from the question alone, replace it with plain language.
+- **Translate file/code mechanics to meaning.** Say "the old selection-contract file", not `contracts/selection.md`; say "the warning note at the top", not "the banner". Filenames, function names, and your private working terms are not the shared vocabulary.
+- **Self-test before sending:** if the reader could reply "huh? what does that mean?", the question named a referent instead of the thing. Rewrite it.
+
 ## Budget — per question, hard caps
 
-- Question text ≤ 20 words. Option labels ≤ 6 words. Option descriptions ≤ 25 words.
-- No rationale for a pick unless it changes the answer.
-- No preamble before the tool call — no "here's the first decision". Just ask.
+- The question itself ≤ 25 words, but never sacrifice a plain noun to hit the count — clarity wins over brevity. If you must choose, ask the longer self-contained question.
+- One short clause for the recommended pick. No rationale unless it changes the answer.
+- No preamble — no "here's the first decision", no recap of how we got here. Just the recommendation clause + the question.
+- If you fall back to `AskUserQuestion`: recommended option first with " (Recommended)"; labels ≤ 6 words; descriptions ≤ 25 words and written in plain language, not filenames.
 
 ## Banned — these caused the bloat this skill exists to kill
 
