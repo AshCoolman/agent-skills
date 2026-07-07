@@ -1,7 +1,7 @@
 ---
 name: walkthrough-video
 author: Ash Coolman
-version: 1.0.0
+version: 1.1.0
 description: "Produce a narrated, paced screen-recording of a user flow, driven by a Playwright test against the running app. Captions and intro/outro cards are injected by the test; every text input is filled with simulated typing; deliberate pauses make it watchable; output is an mp4 (+ webm) plus verification frames. Fires on 'walkthrough video', 'narrated video', 'record a video of this flow', 'demo video of the happy path', '/walkthrough-video'. If no flow is named, record the project's happy path (derive it via the bdd-description skill). SKIP: silent/fast CI e2e specs (no captions, no sleeps); unit/component tests; non-UI tasks; editing the recording in a video editor."
 ---
 
@@ -21,6 +21,26 @@ actually rendered.
 This skill governs the *recording* spec only. It is separate from any fast CI
 assertion spec — the pauses below belong only in the video.
 
+## References
+
+Copy-in snippets under `references/` — start from these, don't hand-roll.
+
+Every run:
+
+| File | What it is |
+|---|---|
+| `walkthrough-narrator.ts` | the overlay/cursor/typing helper; copy verbatim into `e2e/` |
+| `template.video.spec.ts` | the per-beat spec skeleton; copy + fill the STEP blocks |
+| `template.video.config.ts` | the recording config split from CI (step 4b) |
+| `postprocess.sh` | webm→mp4 + duration-scaled verification frames (steps 6-7) |
+
+Only when recording against the built app instead of dev (rare — a dev-server bug, or to prove the shipped bundle; step 2):
+
+| File | What it is |
+|---|---|
+| `template.video.preview.config.ts` | build + `vite preview` in place of `pnpm dev` |
+| `vite-preview-proxy.snippet.ts` | mirror the dev proxy into `preview.proxy` (preview ignores `server.proxy`) |
+
 ## Input resolution
 
 1. **Flow named** — the user pointed at a flow, an existing e2e spec, a scenario,
@@ -38,6 +58,16 @@ assertion spec — the pauses below belong only in the video.
    Confirm the app and any backend the flow needs are reachable (curl the API
    health, check the dev server). If there is no Playwright harness, set up a
    minimal one before continuing; do not invent a different recorder.
+   - *Reachability ≠ render.* A white-screened SPA still returns HTTP 200, then
+     the record burns the whole timeout failing at step 1. Open `baseURL` in a
+     browser and confirm a real element shows + no fatal console error *before*
+     committing to the long run.
+   - *Dev broken, build fine.* If the dev server white-screens (e.g. a Vite
+     dep-optimizer bug) while the production build is clean, record against the
+     build: copy `references/template.video.preview.config.ts` (build + `vite
+     preview`) and mirror the dev proxy into `preview.proxy` per
+     `references/vite-preview-proxy.snippet.ts`. `vite preview` ignores
+     `server.proxy`, so skipping the mirror 404s every backend call.
 3. **Drop in the narrator.** Copy `references/walkthrough-narrator.ts` into the
    project's `e2e/` dir (alongside the specs). It exports `PACE`,
    `installNarrator`, `narrate`, `titleCard`, `clearCard`, `humanClick`,
@@ -49,25 +79,26 @@ assertion spec — the pauses below belong only in the video.
    `waitForTimeout(RESULT_HOLD)`), outro card.
    Reuse proven locators from the project's existing fast spec if one exists.
 4b. **Split it from CI.** Add `testIgnore: "**/*.video.spec.ts"` to the base
-   `playwright.config.*`, and create a sibling `playwright.video.config.ts` that
-   spreads the base config but sets `testIgnore: undefined` +
-   `testMatch: "**/*.video.spec.ts"`. `testIgnore` blocks even explicitly-named
-   files, so recording needs the dedicated config.
+   `playwright.config.*`, then copy `references/template.video.config.ts` to the
+   project root. It spreads the base config, matches only the video specs,
+   re-includes them (`testIgnore: undefined`), and repoints the chromium
+   `testDir` at `./e2e`. `testIgnore` blocks even explicitly-named files, so
+   recording needs this dedicated config.
 5. **Record.** `rm -rf test-results && npx playwright test -c playwright.video.config.ts`.
    Confirm it passes and a non-empty `test-results/<...>/video.webm` exists.
-6. **Convert + collect.** Make `artifacts/<flow>-video/`. Copy the webm there.
-   Convert to mp4 for players that cannot open webm (macOS QuickTime):
-   `ffmpeg -y -i <webm> -c:v libx264 -profile:v high -pix_fmt yuv420p -g 25 -keyint_min 25 -sc_threshold 0 -movflags +faststart -an <mp4>`.
-   The `-g 25 -keyint_min 25 -sc_threshold 0` forces a keyframe every second.
-   Without it libx264 emits ~7 keyframes across a 60s clip, so scrubbing the
-   first few seconds snaps back to the intro-card keyframe and the video reads as
-   "stuck on the first slide." If `ffmpeg` is absent, say so and deliver the webm.
-7. **Verify the overlay rendered** (mandatory, not optional). Extract spread
-   frames and look at them — do not trust that captions drew:
-   `for t in 2 9 16 24 32 39; do ffmpeg -y -ss $t -i <mp4> -frames:v 1 frames/t${t}s.png; done`,
-   then Read the frames. Confirm: intro card, a mid-flow lower-third with the
-   right `STEP n / N`, and the outro card with no lower-third bleeding through.
-   A visible overlap or missing caption is a finding to fix, never an artifact to
+6. **Convert + collect.** Run `bash references/postprocess.sh <webm> artifacts/<flow>-video`.
+   It copies the webm, converts to an mp4 players can open (macOS QuickTime) —
+   forcing a keyframe every second so scrubbing the first seconds does not snap
+   back to the intro-card keyframe — and extracts the verification frames for the
+   next step. If `ffmpeg` is absent it delivers the webm and says so. The exact
+   commands and the reasoning behind each flag live in the script's comments.
+7. **Verify the overlay rendered** (mandatory, not optional). `postprocess.sh`
+   already extracted 8 frames spread over the *actual* duration (a fixed
+   timestamp list like `2 9 16 24 32 39` only covers ~45s and misses every later
+   step on a multi-minute video) into `<out>/frames/`. Read them — do not trust
+   that captions drew. Confirm: intro card, a mid-flow lower-third with the right
+   `STEP n / N`, and the outro card with no lower-third bleeding through. A
+   visible overlap or missing caption is a finding to fix, never an artifact to
    explain away.
 
 ## Hard rules (each is a bug this skill exists to prevent)
