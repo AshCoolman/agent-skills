@@ -8,6 +8,7 @@
 set -euo pipefail
 
 N="${1:-3}"
+case "$N" in ''|*[!0-9]*) echo "bottom-line: first arg must be a number of exchanges (got '$N'); using 3" >&2; N=3 ;; esac
 out_dir="$HOME/.claude/bottom-line-requests"
 mkdir -p "$out_dir"
 
