@@ -67,7 +67,18 @@ Golden workflow JS harvest (`/harvest-agent-team` only):
 - Building blocks are allowed only after multiple golden examples prove the same helper; extract to `workflows/golden/building-blocks.js` with comments naming source files.
 - Do not list/read/use golden examples unless the user asks for saved patterns/templates, asks to reuse prior workflow code, or invokes `/harvest-agent-team`.
 
-`team`: size to work/cost; use concrete deliverables and exact ownership. Avoid generic roles unless tied to files/artifacts. Consider `workflow` before very large teams. Teammates report `DONE`, `BLOCKED`, or `CHANGED_SCOPE`.
+`team` (orchestrated agent teams — Anthropic docs: https://code.claude.com/docs/en/agent-teams):
+
+A fixed **lead** (main session) plus independent **teammates**, each its own Claude Code session with its own context window, coordinating through a **shared task list** (pending / in-progress / completed, with auto-unblocking dependencies) and a **mailbox** (`SendMessage` to any teammate by name). Teammates message each other directly — that peer communication is the whole reason to pick `team` over `subagent`/`batch`/`workflow`.
+
+- **Precondition:** requires `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1` (env or `settings.json` `env`). If off, do not recommend `team`; fall back to `workflow`/`subagent` and say why.
+- **When it earns the cost:** parallel review by independent lens; competing-hypothesis debugging (teammates argue to disprove each other); separate modules/features per owner; cross-layer work (FE/BE/tests) one owner each. Also a valid explicit choice when the user wants speed / to spend tokens on parallel exploration — token cost scales linearly with teammate count, paid on purpose.
+- **Not for:** plain fan-out, same-file edits, sequential/ dependency-heavy work. Those are cheaper as `workflow` or `subagent`.
+- **Structure:** lead is fixed (no promotion/transfer, one team per session, no nested teams). Size 3–5, ~5–6 tasks each. Own different files (concurrent same-file edits overwrite). Self-contained spawn prompts (no lead history inherited; project CLAUDE.md/MCP/skills load automatically).
+- **Reuse roles** by referencing a subagent definition ("using the `<agent-type>` agent type") to inherit its `tools`/`model`; its `skills`/`mcpServers` frontmatter is ignored for teammates.
+- **Optional plan-approval gate:** teammates plan read-only, lead approves/rejects; give the lead approval criteria in-prompt.
+- **Quality-gate hooks:** `TeammateIdle` / `TaskCreated` / `TaskCompleted` (exit 2 to send feedback and continue).
+- **Steering:** monitor and synthesize; counter the known failure modes in-prompt — lead doing the work itself ("wait for teammates"), lead ending early ("continue until all tasks complete"), teammates not marking tasks done. `/resume` and `/rewind` do not restore in-process teammates.
 
 Evidence rule for prompts:
 
@@ -123,21 +134,27 @@ DONE:
     barriers: <required barriers>
 
   team:
-    size: <number>
-    size_justification: <why this size fits>
-    why_team_not_subagent_batch_or_workflow: <shared-state/direct-message reason>
-    parallel_safety: <write-scope/sync statement>
+    experimental_flag_confirmed: true | false   # CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1; if false, do not use team
+    size: <number>                               # 3-5 typical
+    size_justification: <why this size fits; aim ~5-6 tasks per teammate>
+    why_team_not_subagent_batch_or_workflow: <peers-must-message-each-other reason, or explicit speed/token-burn opt-in>
+    parallel_safety: <write-scope/sync statement; teammates must own disjoint files>
+    plan_approval:
+      required: false | true                     # teammates plan read-only before implementing
+      lead_criteria: <what the lead should demand before approving; omit if not required>
     contracts:
       - name: <contract>
         defined_by: <teammate/main>
         consumers: [<teammates>]
         blocking: true | false
     teammates:
-      - name: <kebab-case>
-        tools: [Read, Edit, Write, Bash]
+      - name: <kebab-case>                        # lead assigns names; pick predictable ones to reference later
+        agent_type: <subagent-def name>           # optional; inherits its tools/model, body appended. Omit for ad-hoc.
+        tools: [Read, Edit, Write, Bash]          # ignored if agent_type set (that definition's allowlist wins)
         scope: [<absolute path or glob>]
         do_not_touch: [<absolute path or glob>]
         deliverable: <clear output>
+        depends_on: [<task/teammate names>]       # omit if independent; blocked tasks auto-unblock on completion
         brief: |
           <self-contained prompt incl. mandatory line>
     review:
