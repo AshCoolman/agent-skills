@@ -141,7 +141,14 @@ When a prompt contains vague words like "clean", "simple", "robust", "minimal", 
 
 These words are prompt-sensitivity traps.
 
-Different models interpret them differently.
+Research on the gradable adjective "strong" shows models apply an implicit,
+context-dependent threshold for when the word counts as true (arXiv:2305.01020)
+— evidence that vague terms carry a fuzzy boundary the model has to infer,
+not a fixed cutoff you can rely on it guessing the same way twice. The paper
+studies "strong" specifically, not "clean"/"simple"/"robust", and does not
+compare thresholds across different models — treat the extension to other
+vague adjectives and cross-model variation as a reasonable inference, not a
+tested finding.
 
 ---
 

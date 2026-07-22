@@ -60,13 +60,13 @@ The original reversal curse paper showed that models trained on facts in one dir
 
 Source: https://arxiv.org/abs/2309.12288
 
-Later work refined the picture. “Rethinking the Reversal Curse of LLMs” argues that reversal failures depend on knowledge clarity, entity correlation, and relationship reasoning. It also shows that training data can reduce the problem when relations are represented more clearly and in both directions.
+Later work refined the picture. “Rethinking the Reversal Curse of LLMs: a Prescription from Human Knowledge Reversal” argues that reversal failures depend on knowledge clarity, entity correlation, and relationship reasoning. It also shows that training data can reduce the problem when relations are represented more clearly and in both directions.
+
+Source: https://aclanthology.org/2024.emnlp-main.428/
+
+“Delving into the Reversal Curse: How Far Can Large Language Models Generalize?” found that models can often handle reverse relations better when both entities are visible in context, such as in multiple-choice settings. This supports a practical engineering rule: **candidate lists help** because they turn open recall into recognition and checking.
 
 Source: https://arxiv.org/abs/2410.18808
-
-“Delving into the Reversal Curse” found that models can often handle reverse relations better when both entities are visible in context, such as in multiple-choice settings. This supports a practical engineering rule: **candidate lists help** because they turn open recall into recognition and checking.
-
-Source: https://arxiv.org/abs/2411.05524
 
 Generated Knowledge Prompting showed that asking a model to generate relevant supporting knowledge before answering can improve commonsense reasoning. The practical lesson is simple: adjacent facts can help the model reach the right answer path.
 
