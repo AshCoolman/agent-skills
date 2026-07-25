@@ -9,3 +9,7 @@ commit-plan.gitignored/
 
 # macOS
 .DS_Store
+
+# Compiled skill-candidacy hook binaries (platform-specific, built locally or in CI)
+global/challenge/hooks/skill-candidacy
+global/challenge/hooks/dist/

@@ -1,0 +1,57 @@
+name: build-hooks
+
+# Cross-compile the skill-candidacy hook for all published platforms, sign each
+# binary with a GitHub build-provenance attestation (actions/attest-build-
+# provenance), and attach the binaries to a GitHub release. bun is a CI-only
+# dependency; end users never need it — install-skills.sh downloads these
+# prebuilt binaries and verifies them with `gh attestation verify` (no checksum
+# manifest is shipped) when no local runtime is present.
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch: {}
+
+permissions:
+  contents: write # attach assets to releases
+  id-token: write # OIDC for build provenance attestation
+  attestations: write # record the attestation
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.2.2"
+
+      - name: Cross-compile all targets
+        run: ./global/challenge/hooks/build.sh --release
+
+      # Sign each binary with a GitHub-backed build-provenance attestation
+      # (OIDC + Sigstore). The installer verifies these with `gh attestation
+      # verify` — the trust anchor is GitHub's identity, OUT-OF-BAND from the
+      # release asset, so a tampered binary fails even if a checksum manifest
+      # is regenerated to match it.
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: global/challenge/hooks/dist/skill-candidacy-*
+
+      - name: Upload artifacts (for non-tag runs)
+        uses: actions/upload-artifact@v4
+        with:
+          name: skill-candidacy-binaries
+          path: global/challenge/hooks/dist/*
+
+      - name: Attach to release (tag runs only)
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" \
+            global/challenge/hooks/dist/skill-candidacy-* \
+            --clobber
