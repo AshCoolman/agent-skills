@@ -74,8 +74,11 @@ download_verified_binary() {
   # shellcheck disable=SC2064
   trap "rm -rf '$tmp'" RETURN
 
-  echo "downloading $asset from latest release of $REPO ..." >&2
-  if ! gh release download --repo "$REPO" --pattern "$asset" --dir "$tmp"; then
+  # Pin the explicit `latest` tag — CI publishes a rolling PRErelease, which
+  # GitHub never auto-marks as "Latest", so a bare `gh release download` could
+  # resolve to a different (or no) release.
+  echo "downloading $asset from the 'latest' release of $REPO ..." >&2
+  if ! gh release download latest --repo "$REPO" --pattern "$asset" --dir "$tmp"; then
     echo "download failed." >&2
     return 1
   fi
@@ -83,10 +86,14 @@ download_verified_binary() {
   echo "verifying GitHub build-provenance attestation ..." >&2
   # --signer-workflow pins the attestation to THIS repo's build-hooks.yml, not
   # just the repo — without it, any attestation-minting workflow in the repo
-  # would satisfy --repo. --deny-self-hosted-runners is defense-in-depth.
+  # would satisfy --repo. --source-ref pins the build to main, so a binary
+  # attested from any other branch/tag is rejected (the release is auto-
+  # published on push to main; only main-built binaries are acceptable).
+  # --deny-self-hosted-runners is defense-in-depth.
   if ! gh attestation verify "$tmp/$asset" \
         --repo "$REPO" \
         --signer-workflow "$REPO/.github/workflows/build-hooks.yml" \
+        --source-ref "refs/heads/main" \
         --deny-self-hosted-runners; then
     echo "ATTESTATION VERIFICATION FAILED -- refusing to install." >&2
     return 1

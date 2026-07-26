@@ -2,15 +2,24 @@ name: build-hooks
 
 # Cross-compile the skill-candidacy hook for all published platforms, sign each
 # binary with a GitHub build-provenance attestation (actions/attest-build-
-# provenance), and attach the binaries to a GitHub release. bun is a CI-only
-# dependency; end users never need it — install-skills.sh downloads these
-# prebuilt binaries and verifies them with `gh attestation verify` (no checksum
-# manifest is shipped) when no local runtime is present.
+# provenance), and publish the binaries to a rolling `latest` prerelease. bun is
+# a CI-only dependency; end users never need it — install-skills.sh downloads
+# these prebuilt binaries from the `latest` tag and verifies them with
+# `gh attestation verify` (no checksum manifest is shipped) when no local
+# runtime is present.
+#
+# Trigger: every push to main (auto-publish, no manual tagging) plus a manual
+# Run-workflow button. The release is a single tag `latest` whose assets are
+# clobbered each run, so `gh release download latest` always yields the newest
+# attested binary.
 
 on:
   push:
-    tags:
-      - "v*"
+    branches:
+      - main
+    paths:
+      - "global/challenge/hooks/**"
+      - ".github/workflows/build-hooks.yml"
   workflow_dispatch: {}
 
 permissions:
@@ -21,6 +30,9 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    # Only ever build/attest/publish from main, so an attestation is never
+    # minted off a non-main ref (matches the installer's --source-ref pin).
+    if: github.ref == 'refs/heads/main'
     steps:
       - uses: actions/checkout@v4
 
@@ -41,17 +53,24 @@ jobs:
         with:
           subject-path: global/challenge/hooks/dist/skill-candidacy-*
 
-      - name: Upload artifacts (for non-tag runs)
-        uses: actions/upload-artifact@v4
-        with:
-          name: skill-candidacy-binaries
-          path: global/challenge/hooks/dist/*
-
-      - name: Attach to release (tag runs only)
-        if: startsWith(github.ref, 'refs/tags/')
+      # Publish to a rolling `latest` prerelease: create it on first run, then
+      # clobber its assets on every subsequent run. The installer downloads from
+      # this exact tag (`gh release download latest`), not GitHub's "Latest"
+      # pointer (a prerelease is never auto-marked latest).
+      - name: Publish to rolling `latest` release
+        # Defense-in-depth: only main-built binaries become the `latest` asset,
+        # matching the installer's --source-ref refs/heads/main pin. Blocks a
+        # workflow_dispatch on an unexpected ref from publishing.
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release upload "${GITHUB_REF_NAME}" \
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest \
+              --prerelease \
+              --title "latest (rolling build)" \
+              --notes "Auto-published skill-candidacy hook binaries. Assets are replaced on every push to main; verify with \`gh attestation verify\`."
+          fi
+          gh release upload latest \
             global/challenge/hooks/dist/skill-candidacy-* \
             --clobber
