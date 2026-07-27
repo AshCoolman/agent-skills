@@ -32,71 +32,31 @@ A model may have seen the fact and still fail if the prompt asks for it from the
 
 ## The reversal problem
 
-A model can learn this:
+Models can fail at reverse directions they have seen.
 
-```text
-A is B.
-```
+| Task | Difficulty |
+|------|-----------|
+| Learn “A is B” | Easy |
+| Answer “B is A?” | Often fails |
+| Forward: “Tell me about [entity]” | Easier |
+| Reverse: “Which entity matches [description]?” | Harder |
 
-But fail this:
+**Key research:**
 
-```text
-B is A.
-```
-
-Or more practically:
-
-```text
-Forward:
-Tell me about [known entity].
-
-Reverse:
-Which entity matches [description]?
-```
-
-This is the reversal problem.
-
-The original reversal curse paper showed that models trained on facts in one direction, such as “A is B”, often fail to answer the equivalent reverse question, such as “B is A”. The paper also showed this with real-world celebrity facts: models were much better at answering forward questions than reverse questions.
-
-Source: https://arxiv.org/abs/2309.12288
-
-Later work refined the picture. “Rethinking the Reversal Curse of LLMs: a Prescription from Human Knowledge Reversal” argues that reversal failures depend on knowledge clarity, entity correlation, and relationship reasoning. It also shows that training data can reduce the problem when relations are represented more clearly and in both directions.
-
-Source: https://aclanthology.org/2024.emnlp-main.428/
-
-“Delving into the Reversal Curse: How Far Can Large Language Models Generalize?” found that models can often handle reverse relations better when both entities are visible in context, such as in multiple-choice settings. This supports a practical engineering rule: **candidate lists help** because they turn open recall into recognition and checking.
-
-Source: https://arxiv.org/abs/2410.18808
-
-Generated Knowledge Prompting showed that asking a model to generate relevant supporting knowledge before answering can improve commonsense reasoning. The practical lesson is simple: adjacent facts can help the model reach the right answer path.
-
-Source: https://arxiv.org/abs/2110.08387
+- **Reversal curse** (arXiv:2309.12288): Models trained on “A is B” often fail “B is A”. Forward questions easier than reverse.
+- **Knowledge Reversal** (aclanthology.org/2024.emnlp-main.428): Failures depend on clarity, entity correlation, relationship reasoning. Training both directions reduces failures.
+- **Generalization** (arXiv:2410.18808): Models handle reverse relations better when both entities visible (multiple-choice). **Rule: candidate lists help** — turn recall into recognition.
+- **Generated Knowledge Prompting** (arXiv:2110.08387): Generating relevant knowledge before answering improves reasoning. **Adjacent facts unlock answer paths**.
 
 ## Why this matters
 
-Many apparent “reasoning failures” are actually **retrieval-path failures**.
+Most “reasoning failures” are **retrieval-path failures**, not reasoning failures.
 
-The model may not be failing because it cannot reason.
-
-It may be failing because the prompt gives it a poor route to the answer.
-
-Bad retrieval path:
-
-```text
-vague description → exact answer
-```
-
-Better retrieval path:
-
-```text
-vague description → structured clues → candidates → checks → answer
-```
-
-Best retrieval path when accuracy matters:
-
-```text
-structured clues → external/local retrieval → candidates → evidence → answer
-```
+| Retrieval Path | When |
+|---|---|
+| vague → answer | Poor; usually fails |
+| vague → clues → candidates → checks → answer | Better |
+| clues → retrieval → candidates → evidence → answer | Best (accuracy critical) |
 
 ## Useful mental model
 
@@ -132,213 +92,55 @@ The model may have seen the fact, but the reverse lookup is weaker.
 
 ## Forward retrieval vs reverse retrieval
 
-Forward retrieval:
+| Direction | Form | Examples |
+|-----------|------|----------|
+| **Forward** | entity → attribute | "What is React?", "Who is Ada Lovelace?", "What does this package do?" |
+| **Reverse** | attribute → entity | "Which package causes this error?", "Who wrote this paper?", "Which setting controls this?" |
 
-```text
-entity → attribute
-```
-
-Examples:
-
-```text
-What is React used for?
-What is Vite?
-Who is Ada Lovelace?
-What does this package do?
-What is this repo?
-```
-
-Reverse retrieval:
-
-```text
-attribute → entity
-```
-
-Examples:
-
-```text
-Which package causes this error?
-Who wrote this unnamed paper?
-Which setting controls this behaviour?
-What tool has this feature?
-Which person matches this description?
-Which file owns this UI?
-```
-
-Reverse retrieval is usually more fragile.
+**Reverse retrieval is fragile — use retrieval or candidates to fix it.**
 
 ## Recognition is easier than open recall
 
-Candidate lists change the task.
+Without candidates: recall exact answer. With candidates: compare visible options.
 
-Without candidates:
+| Bad | Better |
+|-----|--------|
+| Which dependency is causing this? | Candidate causes: React version mismatch, duplicate React copies, JSX runtime externalized, Vite plugin mismatch, linked package bundling React. Check each against error + package tree. |
 
-```text
-Recall the exact answer from memory.
-```
-
-With candidates:
-
-```text
-Compare visible options against constraints.
-```
-
-That is usually easier and safer.
-
-Bad:
-
-```text
-Which dependency is causing this?
-```
-
-Better:
-
-```text
-Candidate causes:
-- React version mismatch
-- duplicate React copies
-- JSX runtime externalized incorrectly
-- Vite plugin mismatch
-- linked package bundling React
-
-Check each against the exact error and package tree.
-```
-
-Candidate lists are useful when the answer is one of a known set:
-
-```text
+**Use candidates when the answer is one of a known set:**
 - one package in a dependency tree
 - one file in a repo
 - one setting in a config
-- one person in a group
-- one paper in a research area
-- one tool in an ecosystem
-- one issue in a tracker
-```
+- one person in a group / paper in a research area / tool in an ecosystem / issue in a tracker
 
 ## Named entities are retrieval handles
 
-Exact names make recall easier.
+Exact names make recall easier. Use: package names, function names, filenames, error strings, API names, version numbers, issue IDs, commit hashes, paper titles, dates.
 
-Use:
+| Vague | Exact |
+|-------|-------|
+| What causes that React error? | In React 19.2.6 with Vite, what causes “ReactCurrentDispatcher undefined”? |
+| What does the Vite thing do? | What does `@vitejs/plugin-react` do during JSX transform? |
 
-```text
-- package names
-- function names
-- filenames
-- class names
-- method names
-- error strings
-- API names
-- version numbers
-- issue IDs
-- commit hashes
-- paper titles
-- author names
-- project names
-- dates
-```
-
-Better:
-
-```text
-In React 19.2.6 with Vite, what causes “ReactCurrentDispatcher undefined”?
-```
-
-Worse:
-
-```text
-What causes that React error?
-```
-
-Better:
-
-```text
-What does `@vitejs/plugin-react` do during JSX transform?
-```
-
-Worse:
-
-```text
-What does the Vite thing do?
-```
-
-Exact strings beat vague descriptions.
+**Exact strings beat vague descriptions.**
 
 ## Adjacent clues help
 
-Adjacent clues give the model more paths into the answer.
+Adjacent clues unlock more answer paths.
 
-Bad:
+| Bad | Better |
+|-----|--------|
+| What is that paper about reverse facts? | Find the paper about LLMs failing to infer “B is A” after training on “A is B”. Terms: reversal curse, inverse relation, entity relation, factual recall, bidirectional generalization. |
 
-```text
-What is that paper about reverse facts?
-```
+**Even better:** Generate likely titles/authors, then check which matches.
 
-Better:
-
-```text
-Find the paper about LLMs failing to infer “B is A” after training on “A is B”.
-
-Related terms:
-- reversal curse
-- inverse relation
-- entity relation
-- factual recall
-- bidirectional generalization
-```
-
-Even better:
-
-```text
-Generate likely paper titles and authors first.
-Then check which one matches the clue.
-```
-
-Adjacent clues can include:
-
-```text
-- aliases
-- related people
-- related packages
-- neighbouring concepts
-- publication venue
-- exact error text
-- version numbers
-- file paths
-- APIs
-- dates
-- examples
-- non-examples
-- known alternatives
-```
+**Include:** aliases, related people/packages, neighbouring concepts, publication venue, error text, version numbers, file paths, APIs, dates, examples, non-examples, alternatives.
 
 ## Identification tasks need a different prompt shape
 
-Bad shape:
-
-```text
-What is the thing that matches this vague description?
-```
-
-Better shape:
-
-```text
-Use the description to generate candidates.
-Check each candidate.
-Answer only after checking.
-```
-
-Best shape when accuracy matters:
-
-```text
-Use retrieval/search/local inspection.
-Find candidate entities.
-Extract evidence.
-Check every candidate against every clue.
-Return the best-supported answer.
-Say when evidence is weak.
-```
+| Bad | Better | Best (accuracy critical) |
+|-----|--------|--------------------------|
+| What is the thing that matches this vague description? | Generate candidates. Check each. Answer only after checking. | Use retrieval. Find candidates. Extract evidence. Check every candidate against every clue. Return best-supported. Say when weak. |
 
 ## General prompt pattern
 
@@ -471,203 +273,22 @@ Process:
 
 ## DO / DON’T
 
-### DO: use exact names
+| DO | DON’T |
+|----|----|
+| Use exact names. “After upgrading to React 19.2.6, Vite throws ‘ReactCurrentDispatcher undefined’. Likely causes?” | Vague names. “Why does the app fail after React update?” |
+| Include the relation. “Find the composer of this song. Relation: composer_of(song) → person” | Vague connections. “Who is connected to this?” |
+| Generate candidates first. “Generate candidate files from route/component/UI text/state names. Then inspect them.” | Ask directly. “Which file controls this?” |
+| Check candidates against constraints. For each: does it match clue 1/2/3? What evidence supports/contradicts it? | Skip checking. “Tell me the answer.” |
+| Use retrieval for “the thing that…”, “the person who…”, “the package that…”, “the paper about…”, “the file that…” (reverse lookup signals) | Rely on memory for obscure exact facts. “What was the exact issue number?” → Search instead. |
+| Require verification: candidate check, source check, local code, or executable test. | Treat confidence as evidence. “Model sounds sure, so accept it.” |
+| Verify before editing. Candidate causes, evidence per cause, minimal change, test result. | Edit from weak guess. “Probably X. Changed five files.” |
+| Avoid vague descriptions. Use ecosystem, config filename, API shape, error message, likely packages. Generate + check. | Ask vague → answer. “What’s the library that does the config thing?” |
 
-Bad:
+## When to trust memory less vs. fine
 
-```text
-Why does the app fail after the React update?
-```
-
-Good:
-
-```text
-After upgrading to React 19.2.6 and react-dom 19.2.6, Vite throws “ReactCurrentDispatcher undefined”. What are the likely causes?
-```
-
-### DO: include the relation
-
-Bad:
-
-```text
-Who is connected to this?
-```
-
-Good:
-
-```text
-Find the composer of this song.
-
-Relation:
-composer_of(song) → person
-```
-
-### DO: generate candidates first
-
-Bad:
-
-```text
-Which file controls this?
-```
-
-Good:
-
-```text
-Generate candidate files from route names, component names, visible UI text, and state/action names. Then inspect them.
-```
-
-### DO: check candidates against constraints
-
-Bad:
-
-```text
-Tell me the answer.
-```
-
-Good:
-
-```text
-For each candidate, check:
-- does it match clue 1?
-- does it match clue 2?
-- does it match clue 3?
-- what evidence supports it?
-- what evidence contradicts it?
-```
-
-### DO: use retrieval for weak or reverse lookups
-
-Use retrieval when the prompt contains:
-
-```text
-- “the thing that…”
-- “the person who…”
-- “the package that…”
-- “the paper about…”
-- “the repo where…”
-- “the setting that controls…”
-- “the bug where…”
-- “the tool that…”
-- “the file that…”
-```
-
-These usually signal reverse lookup.
-
-### DON’T: rely on memory for obscure exact facts
-
-Bad:
-
-```text
-What was the exact issue number for that Vite bug?
-```
-
-Better:
-
-```text
-Search the Vite issue tracker for the exact error and version range.
-```
-
-### DON’T: ask vague description → answer
-
-Bad:
-
-```text
-What’s the library that does the config thing?
-```
-
-Better:
-
-```text
-Known clues:
-- ecosystem:
-- config filename:
-- API shape:
-- error message:
-- likely packages:
-
-Generate candidates and check them.
-```
-
-### DON’T: treat confidence as evidence
-
-Bad:
-
-```text
-The model sounds sure, so accept it.
-```
-
-Good:
-
-```text
-Require a candidate check, source check, local code reference, or executable verification.
-```
-
-### DON’T: let the model edit code from a weak guess
-
-Bad:
-
-```text
-This is probably caused by X. I changed five files.
-```
-
-Good:
-
-```text
-Candidate causes:
-1. X
-2. Y
-3. Z
-
-Evidence supports X because:
-- [local file]
-- [version]
-- [exact error]
-- [verification command]
-
-Minimal change:
-- [one focused edit]
-
-Verification:
-- [test/command result]
-```
-
-## When to trust memory less
-
-Trust model memory less when the task needs:
-
-```text
-- reverse lookup
-- obscure facts
-- exact names
-- current information
-- version-specific behaviour
-- legal/regulatory details
-- security claims
-- dependency compatibility
-- package release status
-- API behaviour
-- historical attribution
-- “which one matches these clues?”
-```
-
-Use sources or local inspection instead.
-
-## When memory is usually fine
-
-Memory is usually acceptable for:
-
-```text
-- broad concepts
-- common definitions
-- stable programming ideas
-- general design tradeoffs
-- explaining known patterns
-- generating candidate approaches
-- rewriting text
-- producing checklists
-```
-
-Even then, exact claims should be checked if they matter.
+| Trust Less (use sources/local inspection) | Usually Fine (verify exact claims if critical) |
+|--|--|
+| Reverse lookup, obscure facts, exact names, current info, version-specific behaviour, legal/regulatory, security claims, dependency compatibility, package status, API behaviour, historical attribution, “which one matches?” | Broad concepts, definitions, stable programming ideas, design tradeoffs, known patterns, candidate generation, rewriting text, checklists |
 
 ## Agentic development rule
 
@@ -701,136 +322,39 @@ Bad agent flow:
 
 ### Example 1: package identification
 
-Bad:
-
-```text
-What package causes this?
-```
-
-Good:
-
-```text
-Given this error, package.json, lockfile, and Vite config:
-
-1. Generate likely package-level causes.
-2. Check installed versions.
-3. Check whether duplicate React copies exist.
-4. Check whether linked packages bundle React.
-5. Return the most likely cause with evidence.
-```
+| Bad | Good |
+|-----|------|
+| What package causes this? | Given error, package.json, lockfile, Vite config: (1) Generate likely causes. (2) Check installed versions. (3) Check duplicate React copies. (4) Check linked packages bundle React. (5) Return most likely with evidence. |
 
 ### Example 2: paper identification
 
-Bad:
-
-```text
-What is the paper about LLMs not reversing facts?
-```
-
-Good:
-
-```text
-Identify the paper matching these clues:
-- LLMs trained on “A is B” fail on “B is A”
-- term: reversal curse
-- likely about factual recall and inverse relations
-
-Generate candidate papers, then check title/authors/abstract.
-```
+| Bad | Good |
+|-----|------|
+| What is the paper about LLMs not reversing facts? | Identify paper matching: LLMs trained on “A is B” fail “B is A”; term: reversal curse; about factual recall and inverse relations. Generate candidates, check title/authors/abstract. |
 
 ### Example 3: repo ownership
 
-Bad:
-
-```text
-Where is the auth modal controlled?
-```
-
-Good:
-
-```text
-Find the code controlling the auth modal.
-
-Clues:
-- visible modal text:
-- route where it appears:
-- auth event names:
-- localStorage keys:
-- known auth components:
-
-Search exact strings first, then candidate component names.
-```
+| Bad | Good |
+|-----|------|
+| Where is the auth modal controlled? | Find auth modal code. Clues: visible text, route, auth event names, localStorage keys, known components. Search exact strings first, then candidate components. |
 
 ### Example 4: previous decision recovery
 
-Bad:
-
-```text
-Why did we choose this?
-```
-
-Good:
-
-```text
-Find prior decision records or notes about this choice.
-
-Clues:
-- project:
-- decision topic:
-- alternatives:
-- approximate date:
-- terms likely used:
-
-Search candidates, then summarize only supported reasons.
-```
+| Bad | Good |
+|-----|------|
+| Why did we choose this? | Find decision records/notes. Clues: project, topic, alternatives, date, likely terms. Search candidates, summarize only supported reasons. |
 
 ### Example 5: API behaviour
 
-Bad:
-
-```text
-How does this API work?
-```
-
-Good:
-
-```text
-For this exact API and version:
-- find the official docs
-- identify the relevant method
-- check parameters and defaults
-- check changed behaviour in the current version
-- answer with the smallest correct example
-```
+| Bad | Good |
+|-----|------|
+| How does this API work? | For exact API + version: find docs, identify method, check parameters/defaults, check changed behaviour in current version, answer with smallest correct example. |
 
 ## Red flags in prompts
 
-These phrases usually mean the prompt needs restructuring:
+**Phrases needing restructuring:** “that thing”, “the one where”, “the tool that”, “the person who”, “the package with”, “the setting for”, “the paper about”, “the repo that”, “something like”, “I think it was called”, “the bug where”, “the file that handles”.
 
-```text
-- “that thing”
-- “the one where”
-- “the tool that”
-- “the person who”
-- “the package with”
-- “the setting for”
-- “the paper about”
-- “the repo that”
-- “something like”
-- “I think it was called”
-- “the bug where”
-- “the file that handles”
-```
-
-Rewrite into:
-
-```text
-- exact clues
-- candidate list
-- relation
-- constraints
-- evidence check
-```
+**Rewrite to:** exact clues, candidate list, relation, constraints, evidence check.
 
 ## Better prompt skeleton for weak memory tasks
 
@@ -901,97 +425,22 @@ Rules:
 
 ## Evergreen principles
 
-### 1. Memory is directional
-
-```text
-A → B does not guarantee B → A.
-```
-
-Forward facts and reverse lookups are not equally easy.
-
-### 2. Names are retrieval handles
-
-Use exact names whenever possible.
-
-```text
-ReactCurrentDispatcher
-@vitejs/plugin-react
-vite.config.ts
-BroadcastChannel("auth-events")
-release-please-action
-```
-
-Exact strings beat vague descriptions.
-
-### 3. Recognition is easier than recall
-
-Candidate lists improve reliability because the model can compare visible options instead of generating the answer from nothing.
-
-### 4. Adjacent facts help
-
-Aliases, neighbouring concepts, examples, dates, file paths, and related entities can unlock the right answer path.
-
-### 5. Reverse lookup needs checking
-
-Any task shaped like this is risky:
-
-```text
-description → exact entity
-```
-
-Handle it as:
-
-```text
-description → candidates → checks → answer
-```
-
-### 6. Use memory for candidates, not final authority
-
-Memory is useful for generating possibilities.
-
-Evidence should decide.
-
-### 7. Current and exact facts need sources
-
-For versions, APIs, release dates, bug status, security claims, prices, laws, and current docs, use sources.
-
-### 8. Local code beats generic memory
-
-For repo-specific questions, inspect the repo.
-
-Do not infer architecture from common patterns when the actual files are available.
-
-### 9. Verification beats explanation
-
-A plausible explanation is not enough.
-
-Prefer:
-
-```text
-command passes
-test passes
-source confirms
-file reference confirms
-docs confirm
-```
-
-### 10. Uncertainty is a valid result
-
-If candidates do not satisfy the clues, the correct answer may be:
-
-```text
-I found plausible candidates, but none are supported enough to answer.
-```
+1. **Memory is directional.** A → B ≠ B → A. Forward facts easier than reverse lookups.
+2. **Names are retrieval handles.** Use exact: `ReactCurrentDispatcher`, `@vitejs/plugin-react`, `vite.config.ts`, `BroadcastChannel("auth-events")`, `release-please-action`. Exact strings beat vague descriptions.
+3. **Recognition beats recall.** Candidate lists let models compare visible options instead of generating from nothing.
+4. **Adjacent facts help.** Aliases, neighbouring concepts, examples, dates, file paths, related entities unlock answer paths.
+5. **Reverse lookup needs checking.** Risky: `description → entity`. Better: `description → candidates → checks → answer`.
+6. **Memory → candidates; evidence → decision.** Generate possibilities with memory, decide with evidence.
+7. **Current/exact facts need sources.** For versions, APIs, release dates, bug status, security, laws, current docs — use sources.
+8. **Local code beats generic memory.** Inspect the repo for repo-specific questions; don't infer from patterns when files exist.
+9. **Verification beats explanation.** Require: command passes, test passes, source/file/docs confirm. Plausible ≠ true.
+10. **Uncertainty is valid.** "I found plausible candidates, but none are supported enough" is a correct answer.
 
 ## Summary
 
-```text
-Do not ask the model to remember harder.
+Don't ask the model to remember harder. Give it a better retrieval path.
 
-Give it a better retrieval path.
-
-Use exact clues.
-Generate candidates.
-Check candidates.
-Use sources when facts are obscure, current, exact, or high-impact.
-```
+- Use exact clues
+- Generate candidates
+- Check candidates
+- Use sources for obscure, current, exact, or high-impact facts

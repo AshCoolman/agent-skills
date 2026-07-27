@@ -28,7 +28,7 @@ Not:
 think → answer confidently
 ```
 
-The evidence points in the same direction: ReAct improved results by interleaving reasoning with actions against an environment, Toolformer showed that tool calls help with tasks where external tools are better than pure language modelling, and SWE-bench evaluates agents by whether they can modify real repositories and pass tests rather than merely explain a fix.
+ReAct improved results by interleaving reasoning with actions against an environment. Toolformer showed tool calls help where external tools beat pure language modelling. SWE-bench evaluates agents on modifying real repositories and passing tests, not explaining a fix.
 
 Sources:
 
@@ -111,217 +111,28 @@ Examples:
 | “Upgrade this package safely” | Agent | Needs dependency graph, lockfile, tests |
 | “Should we use library X?” | Chat + retrieval | Needs current docs and tradeoff analysis |
 
-## DO / DON’T
+## DO / DON'T
 
-### DO: give the agent a concrete outcome
+| Rule | DO | DON'T |
+|---|---|---|
+| Concrete outcome | State goal, constraints, loop, and report format explicitly. Persona alone doesn't define scope, checks, risk, or stop conditions. | `You are a world-class engineer. Fix the repo.` |
+| Mandatory inspection | Inspect the failing test, implementation, nearby patterns, and package scripts before changing code — agents often fail by acting from stale assumptions instead of observed state. | `Use your best judgement and patch it.` |
+| Smallest useful check | Run the smallest command that can falsify the fix (one unit test, one typecheck target); escalate to the full suite only after that passes. | `Run all checks after every edit` (slow, hides cause/effect) or `Do not run tests, just explain the fix` (turns a verifiable task into a guess). |
+| PASS/FAIL reporting | Report files changed, commands run, exact PASS/FAIL, remaining failures, completion status. | `Tell me when it looks good.` — "looks good" is not a verification result. |
+| Stop conditions | Stop when the check passes, the same failure repeats twice, the next step needs a risky/unrequested change, or required state is missing. | `Keep trying until it works.` — unbounded loops cause random edits, scope creep, false confidence. |
+| No-loop ledger | Track tried approaches and their outcomes; don't repeat a failed path without new evidence. | `Try another fix.` — agents cycle through similarly-failed actions with different wording. |
 
-Good:
-
-```text
-Goal:
-Make `pnpm test` pass for the failing `auth/session` tests.
-
-Constraints:
-- Change the smallest amount of code.
-- Do not refactor unrelated files.
-- Do not update dependencies.
-- Stop after two failed repair attempts unless new evidence appears.
-
-Loop:
-1. Inspect the failing tests and relevant implementation.
-2. Identify the smallest likely cause.
-3. Change only the necessary code.
-4. Run the smallest relevant test.
-5. If it passes, run the broader affected test group.
-6. Report changed files, checks run, and PASS/FAIL.
-```
-
-Bad:
+Blast-radius limits:
 
 ```text
-You are a world-class engineer. Fix the repo.
+Low risk:    read files, inspect logs, run tests, search code, scratch files
+Medium risk: edit source/tests, update config, run package scripts
+High risk:   delete files, update dependencies, rewrite architecture,
+             change DB schema, run migrations, deploy, rotate credentials,
+             modify production data
 ```
 
-Why:
-
-```text
-Persona does not define scope, checks, risk, or stop conditions.
-```
-
-### DO: make inspection mandatory
-
-Good:
-
-```text
-Before changing code, inspect:
-- the failing test
-- the implementation under test
-- any nearby existing patterns
-- the package scripts needed to run the smallest check
-```
-
-Bad:
-
-```text
-Use your best judgement and patch it.
-```
-
-Why:
-
-```text
-Agents often fail by acting from stale assumptions instead of observed state.
-```
-
-### DO: require the smallest useful check
-
-Good:
-
-```text
-After each change, run the smallest command that can falsify the fix.
-
-Prefer:
-- one unit test
-- one affected package test
-- one typecheck target
-- one lint target for changed files
-
-Only run the full suite after the narrow check passes.
-```
-
-Bad:
-
-```text
-Run all checks after every edit.
-```
-
-Why:
-
-```text
-Huge checks slow the loop and hide the causal relation between edit and result.
-```
-
-Also bad:
-
-```text
-Do not run tests. Just explain the fix.
-```
-
-Why:
-
-```text
-That converts a verifiable task into a guess.
-```
-
-### DO: force PASS/FAIL reporting
-
-Good:
-
-```text
-Report:
-- files changed
-- commands run
-- exact PASS/FAIL result
-- remaining failures, if any
-- whether the goal is complete
-```
-
-Bad:
-
-```text
-Tell me when it looks good.
-```
-
-Why:
-
-```text
-“Looks good” is not a verification result.
-```
-
-### DO: define stop conditions
-
-Good:
-
-```text
-Stop when:
-- the target check passes, or
-- the same check fails twice for the same reason, or
-- the next step requires a risky/unrequested change, or
-- the task requires missing credentials, missing services, or unavailable state.
-```
-
-Bad:
-
-```text
-Keep trying until it works.
-```
-
-Why:
-
-```text
-Unbounded loops cause random edits, hidden scope creep, and false confidence.
-```
-
-### DO: keep a no-loop ledger
-
-Good:
-
-```text
-Track attempts:
-
-Tried:
-1. Changed parser fallback → same test failure.
-2. Changed fixture data → same test failure.
-
-Conclusion:
-Do not repeat those paths unless new evidence appears.
-```
-
-Bad:
-
-```text
-Try another fix.
-```
-
-Why:
-
-```text
-Agents can cycle through similar failed actions with different wording.
-```
-
-### DO: limit autonomy by blast radius
-
-```text
-Low risk:
-- read files
-- inspect logs
-- run tests
-- search code
-- create local scratch files
-
-Medium risk:
-- edit source files
-- edit tests
-- update config
-- run package scripts
-
-High risk:
-- delete files
-- update dependencies
-- rewrite architecture
-- change database schema
-- run migrations
-- deploy
-- rotate credentials
-- modify production data
-```
-
-Prompt rule:
-
-```text
-Allow low-risk actions freely.
-Allow medium-risk actions only inside the stated scope.
-Require confirmation for high-risk actions.
-```
+Prompt rule: allow low-risk freely, medium-risk only inside stated scope, require confirmation for high-risk.
 
 ## Recommended loop
 
@@ -348,9 +159,7 @@ Require confirmation for high-risk actions.
    Give files changed, checks run, result, and remaining risk.
 ```
 
-The important part is not that the model “reasons more”. The important part is that each reasoning step is grounded by an observation or a check.
-
-ReAct’s central pattern is interleaving reasoning traces with actions, so the model can update its plan from environment feedback rather than continue a purely internal chain.
+What matters is not that the model "reasons more" — it's that each reasoning step is grounded by an observation or a check. ReAct's central pattern: interleave reasoning traces with actions, so the model updates its plan from environment feedback rather than a purely internal chain.
 
 ## Verification levels
 
@@ -503,14 +312,7 @@ Required evidence:
 "`pnpm test auth/session.test.ts` passed after the change."
 ```
 
-Agent evaluation surveys emphasize that real-world agent evaluation is harder than single-response evaluation because agents must be measured across behavior, capabilities, reliability, safety, interaction mode, metrics, tooling, and long-horizon workflows.
-
-That maps directly to engineering practice:
-
-```text
-Do not evaluate an agent by how good its explanation sounds.
-Evaluate it by checked task completion.
-```
+Agent evaluation surveys note real-world agent evaluation is harder than single-response evaluation: agents must be measured across behavior, capabilities, reliability, safety, interaction mode, metrics, tooling, and long-horizon workflows. In practice: don't evaluate an agent by how good its explanation sounds — evaluate by checked task completion.
 
 ## Design stop conditions
 
@@ -586,9 +388,7 @@ Worse:
 - make it production-ready
 ```
 
-Toolformer-style results support the general principle that tools are useful when they are better suited than the model itself: calculators for arithmetic, search for facts, APIs for external state, interpreters for code execution.
-
-The model’s job is to decide when and how to use the tool, then incorporate the result.
+Toolformer-style results back the general principle: tools help when better suited than the model itself — calculators for arithmetic, search for facts, APIs for external state, interpreters for code execution. The model's job is deciding when/how to use the tool, then incorporating the result.
 
 ## Agent prompt template: code fix
 

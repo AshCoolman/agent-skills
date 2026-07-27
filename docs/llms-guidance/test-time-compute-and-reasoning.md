@@ -8,25 +8,17 @@ When does spending more inference effort improve the answer?
 
 ## Short answer
 
-More inference effort helps when the task has **latent structure** the model can exploit:
-
-- the answer can be derived
-- the task can be decomposed
+More effort helps when the task has **latent structure**:
+- answer can be derived
+- task can be decomposed
 - intermediate steps can be checked
 - bad paths can be rejected
-- multiple candidate solutions can converge on the same result
+- multiple candidates can converge on the same result
 
-More inference effort does **not** reliably help when the task is missing external truth:
-
-- unknown facts
-- current facts
-- version-specific APIs
-- private repo context
-- bad requirements
-- weak or missing sources
-- unclear user intent
-
-For engineering work:
+More effort does **not** reliably help when truth is external:
+- unknown facts, current facts, version-specific APIs
+- private repo context, bad requirements
+- weak/missing sources, unclear user intent
 
 ```text
 Reason harder when the problem is derivation-heavy.
@@ -36,40 +28,19 @@ Verify when the problem is consequence-heavy.
 
 ## Evidence base
 
-The useful evidence is consistent but narrow:
-
-- Zero-shot chain-of-thought prompting improved arithmetic, symbolic, and logical reasoning benchmarks by adding a simple reasoning instruction such as “Let’s think step by step.”
-  - Source: “Large Language Models are Zero-Shot Reasoners”
-  - https://arxiv.org/abs/2205.11916
-
-- Self-consistency improved chain-of-thought by sampling multiple reasoning paths and selecting the answer that appeared most consistently.
-  - Source: “Self-Consistency Improves Chain of Thought Reasoning in Language Models”
-  - https://arxiv.org/abs/2203.11171
-
-- Tree-of-thought style search helped on tasks where early choices matter and backtracking is useful, such as puzzles, planning, and search problems.
-  - Source: “Tree of Thoughts: Deliberate Problem Solving with Large Language Models”
-  - https://arxiv.org/abs/2305.10601
-
-- Test-time compute scaling is not uniformly useful. Its value depends on task difficulty, model capability, and the scaling method used. Some methods work better only when the model has a non-trivial chance of solving the task already.
-  - Source: “Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters”
-  - https://arxiv.org/abs/2408.03314
-
-- Recent surveys group test-time scaling methods by problem structure: sequential reasoning, parallel candidates, tree search, branch-solve-merge, verifiers, and adaptive compute allocation.
-  - Source: “Test-time Scaling of LLMs: A Survey from A Subproblem Structure Perspective”
-  - https://arxiv.org/abs/2511.14772
-  - Source: “What, How, Where, and How Well? A Survey on Test-Time Scaling in Large Language Models”
-  - https://arxiv.org/abs/2503.24235
-  - Project site: https://testtimescaling.github.io/
-
-- A large 2025 comparison found no single test-time scaling strategy universally dominates. The best strategy depends on model type, task difficulty, and compute budget.
-  - Source: “The Art of Scaling Test-Time Compute for Large Language Models”
-  - https://arxiv.org/abs/2512.02008
+| Claim | Source | Link |
+|---|---|---|
+| Zero-shot CoT ("Let's think step by step") improved arithmetic, symbolic, and logical reasoning benchmarks | "Large Language Models are Zero-Shot Reasoners" | https://arxiv.org/abs/2205.11916 |
+| Self-consistency improved CoT by sampling multiple reasoning paths and picking the most consistent answer | "Self-Consistency Improves Chain of Thought Reasoning in Language Models" | https://arxiv.org/abs/2203.11171 |
+| Tree-of-thought search helped where early choices matter and backtracking is useful (puzzles, planning, search) | "Tree of Thoughts: Deliberate Problem Solving with Large Language Models" | https://arxiv.org/abs/2305.10601 |
+| Test-time compute scaling is not uniformly useful; value depends on task difficulty, model capability, scaling method; some methods only work when the model already has a non-trivial chance of solving the task | "Scaling LLM Test-Time Compute Optimally can be More Effective than Scaling Model Parameters" | https://arxiv.org/abs/2408.03314 |
+| Surveys group test-time scaling methods by problem structure: sequential reasoning, parallel candidates, tree search, branch-solve-merge, verifiers, adaptive compute allocation | "Test-time Scaling of LLMs: A Survey from A Subproblem Structure Perspective" | https://arxiv.org/abs/2511.14772 |
+| (same grouping) | "What, How, Where, and How Well? A Survey on Test-Time Scaling in Large Language Models" | https://arxiv.org/abs/2503.24235 (project site: https://testtimescaling.github.io/) |
+| A large 2025 comparison found no single test-time scaling strategy universally dominates; best strategy depends on model type, task difficulty, compute budget | "The Art of Scaling Test-Time Compute for Large Language Models" | https://arxiv.org/abs/2512.02008 |
 
 ## Working mental model
 
-Treat test-time compute as **search over possible answers**.
-
-The model can spend extra effort in several ways:
+Treat test-time compute as **search over possible answers**. Ways to spend extra effort:
 
 ```text
 1. Think longer
@@ -82,148 +53,70 @@ The model can spend extra effort in several ways:
 8. Re-run with a stricter prompt
 ```
 
-This helps when the answer space has structure.
-
-It fails when the model is only searching its own uncertainty.
+Helps when the answer space has structure. Fails when the model is only searching its own uncertainty.
 
 ## The key split
 
 ```text
-Reasoning problem:
-  "Given these facts, derive the answer."
-
-Knowledge problem:
-  "Find the correct facts."
-
-Specification problem:
-  "Decide what the user actually wants."
-
-Execution problem:
-  "Make the change safely."
-
-Validation problem:
-  "Prove the result works."
+Reasoning problem:      "Given these facts, derive the answer."
+Knowledge problem:      "Find the correct facts."
+Specification problem:  "Decide what the user actually wants."
+Execution problem:      "Make the change safely."
+Validation problem:     "Prove the result works."
 ```
 
 Use different strategies for each.
 
-## DO / DON’T
+## DO / DON'T
 
-### DO use more reasoning for derivation-heavy tasks
+### Reasoning vs. knowledge substitute
 
-Good fits:
+| DO — reason more for derivation-heavy tasks | DON'T — use reasoning as a substitute for knowledge |
+|---|---|
+| maths, logic, algorithms | latest package APIs |
+| debugging | current cloud provider behaviour |
+| planning, refactoring strategy | security advisories |
+| migration planning | recent model releases |
+| constraint solving | changing pricing |
+| dependency conflict analysis | current legal or policy rules |
+| race condition analysis | undocumented repo conventions |
+| test failure diagnosis | private company decisions |
+| API design trade-offs | "what does this specific dependency do now?" |
+| architecture decision records | |
+| multi-step implementation plans | |
 
-- maths
-- logic
-- algorithms
-- debugging
-- planning
-- refactoring strategy
-- migration planning
-- constraint solving
-- dependency conflict analysis
-- race condition analysis
-- test failure diagnosis
-- API design trade-offs
-- architecture decision records
-- multi-step implementation plans
+- Reason (left column): the answer improves by decomposing the problem and checking intermediate steps.
+- Reason (right column): the model cannot reason its way into knowing facts it does not have — use retrieval, docs, source code, tests, or runtime inspection.
 
-Reason:
+### Increase compute vs. don't
 
-```text
-The answer can be improved by decomposing the problem and checking intermediate steps.
-```
+| DO increase compute when the model is likely close | DON'T increase compute when the base model is out of depth |
+|---|---|
+| Condition: model can probably solve the task but may make a local mistake | Condition: model has no reliable path to the answer |
+| off-by-one bug | no relevant source files |
+| broken type narrowing | no failing test output |
+| confusing async ordering | no API docs |
+| subtle React state bug | no reproduction |
+| failing unit test with enough error output | vague "make it better" |
+| choosing between two implementation designs | niche library with unknown current behaviour |
+| translating requirements into a small patch | security-sensitive claim with no evidence |
 
-### DON’T use more reasoning as a substitute for knowledge
-
-Bad fits:
-
-- latest package APIs
-- current cloud provider behaviour
-- security advisories
-- recent model releases
-- changing pricing
-- current legal or policy rules
-- undocumented repo conventions
-- private company decisions
-- “what does this specific dependency do now?”
-
-Reason:
-
-```text
-The model cannot reason its way into knowing facts it does not have.
-```
-
-Use retrieval, docs, source code, tests, or runtime inspection.
-
-### DO increase compute when the model is likely close
-
-Good condition:
-
-```text
-The model can probably solve the task, but may make a local mistake.
-```
-
-Examples:
-
-- off-by-one bug
-- broken type narrowing
-- confusing async ordering
-- subtle React state bug
-- failing unit test with enough error output
-- choosing between two implementation designs
-- translating requirements into a small patch
-
-More reasoning can catch errors.
-
-### DON’T increase compute when the base model is out of depth
-
-Bad condition:
-
-```text
-The model has no reliable path to the answer.
-```
-
-Examples:
-
-- no relevant source files
-- no failing test output
-- no API docs
-- no reproduction
-- vague “make it better”
-- niche library with unknown current behaviour
-- security-sensitive claim with no evidence
-
-More reasoning here often creates fluent guesses.
+- More reasoning can catch errors (left). More reasoning often creates fluent guesses (right).
 
 ## Practical rule
 
 ```text
-If the bottleneck is reasoning:
-  spend more inference effort.
-
-If the bottleneck is evidence:
-  retrieve better evidence.
-
-If the bottleneck is ambiguity:
-  clarify or state assumptions.
-
-If the bottleneck is risk:
-  verify with tools, tests, or review.
+Bottleneck is reasoning  → spend more inference effort.
+Bottleneck is evidence   → retrieve better evidence.
+Bottleneck is ambiguity  → clarify or state assumptions.
+Bottleneck is risk       → verify with tools, tests, or review.
 ```
 
 ## Reasoning strategies
 
-## 1. Chain-of-thought style decomposition
+### 1. Chain-of-thought style decomposition
 
-Use when:
-
-- task has ordered steps
-- intermediate values matter
-- one mistake can poison the answer
-- the model needs to track constraints
-
-Do:
+Use when: ordered steps · intermediate values matter · one mistake can poison the answer · constraints must be tracked.
 
 ```text
 Break the problem into explicit steps.
@@ -232,7 +125,6 @@ Keep the final answer separate from the reasoning.
 ```
 
 Prompt pattern:
-
 ```text
 Solve this step by step.
 
@@ -244,7 +136,6 @@ Before giving the final answer:
 ```
 
 Better for coding:
-
 ```text
 Analyze the failure path first.
 
@@ -256,23 +147,13 @@ Before giving code:
 - check whether tests need updating
 ```
 
-Avoid:
+| Avoid | Why |
+|---|---|
+| `Think step by step and be creative.` | Asks for more text, not better control. |
 
-```text
-Think step by step and be creative.
-```
+### 2. Hidden reasoning, visible checks
 
-Why:
-
-```text
-It asks for more text, not better control.
-```
-
-## 2. Hidden reasoning, visible checks
-
-For production prompts, avoid asking the model to dump long reasoning. Ask for checks.
-
-Do:
+For production prompts, avoid asking the model to dump long reasoning — ask for checks.
 
 ```text
 Use private reasoning if needed.
@@ -283,15 +164,9 @@ Return:
 - remaining uncertainty
 ```
 
-Why:
-
-```text
-The useful output is not the reasoning transcript.
-The useful output is the decision, the evidence, and the verification.
-```
+Why: the useful output is the decision, the evidence, and the verification — not the reasoning transcript.
 
 Good agent instruction:
-
 ```text
 Reason internally. Do not include a long reasoning trace.
 
@@ -302,27 +177,13 @@ Return:
 4. Any unresolved risk
 ```
 
-## 3. Self-consistency
+### 3. Self-consistency
 
-Use when:
+Use when: one correct answer exists · multiple independent solution paths are possible · mistakes vary across attempts · checking the final answer is easier than deriving it once perfectly.
 
-- there is one correct answer
-- multiple independent solution paths are possible
-- mistakes are likely to vary across attempts
-- checking the final answer is easier than deriving it once perfectly
-
-Good fits:
-
-- arithmetic
-- logic puzzles
-- algorithm choice
-- root-cause analysis
-- test failure diagnosis
-- small design decisions
-- bug hypothesis ranking
+Good fits: arithmetic, logic puzzles, algorithm choice, root-cause analysis, test failure diagnosis, small design decisions, bug hypothesis ranking.
 
 Prompt pattern:
-
 ```text
 Generate 3 independent candidate explanations.
 
@@ -335,7 +196,6 @@ Then choose the candidate best supported by the evidence.
 ```
 
 For coding bugs:
-
 ```text
 Give 3 plausible root causes.
 
@@ -347,40 +207,17 @@ For each:
 Then pick the most likely cause.
 ```
 
-Avoid:
+| Avoid | Why |
+|---|---|
+| `Give 10 answers and vote.` | More candidates help only when diverse and checkable. Ten shallow variants are worse than three independent attempts. |
 
-```text
-Give 10 answers and vote.
-```
+### 4. Best-of-N candidates
 
-Why:
+Use when: quality varies between generations · outputs can be cheaply judged · task is creative, design-heavy, or implementation-heavy · sampling may find a better solution.
 
-```text
-More candidates help only when they are diverse and checkable.
-Ten shallow variants are worse than three independent attempts.
-```
-
-## 4. Best-of-N candidates
-
-Use when:
-
-- quality varies between generations
-- outputs can be cheaply judged
-- the task is creative, design-heavy, or implementation-heavy
-- the model may find a better solution through sampling
-
-Good fits:
-
-- naming
-- UI copy
-- architecture sketches
-- implementation options
-- prompt variants
-- test strategies
-- refactoring plans
+Good fits: naming, UI copy, architecture sketches, implementation options, prompt variants, test strategies, refactoring plans.
 
 Prompt pattern:
-
 ```text
 Generate 5 candidate approaches.
 
@@ -395,7 +232,6 @@ Select the best one and explain why.
 ```
 
 For code:
-
 ```text
 Generate 3 implementation approaches.
 
@@ -408,24 +244,13 @@ For each:
 Choose the smallest safe approach.
 ```
 
-Avoid when:
+Avoid when: the answer depends on facts · there is no scoring rubric · the model is judging style without constraints · all candidates share the same flawed assumption.
 
-- the answer depends on facts
-- there is no scoring rubric
-- the model is judging style without constraints
-- all candidates come from the same flawed assumption
+### 5. Verifier pass
 
-## 5. Verifier pass
-
-Use when:
-
-- the answer has high cost of being wrong
-- the task has explicit constraints
-- generated code must compile or preserve behaviour
-- the model may satisfy one part while breaking another
+Use when: high cost of being wrong · explicit constraints · generated code must compile or preserve behaviour · the model may satisfy one part while breaking another.
 
 Verifier prompt:
-
 ```text
 Review the proposed answer as a verifier.
 
@@ -442,7 +267,6 @@ Return:
 ```
 
 For code:
-
 ```text
 Verify this patch.
 
@@ -457,38 +281,22 @@ Check:
 Return PASS/FAIL with exact reasons.
 ```
 
-Do not ask:
+| Don't ask | Ask instead |
+|---|---|
+| `Does this look good?` | `Find violations of these constraints.` |
 
-```text
-Does this look good?
-```
-
-Ask:
-
-```text
-Find violations of these constraints.
-```
-
-## 6. Critic pass
+### 6. Critic pass
 
 A critic finds weaknesses. A verifier checks against criteria.
 
-Use critic when:
-
-- exploring designs
-- looking for hidden risks
-- comparing approaches
-- hardening a plan
-
-Use verifier when:
-
-- deciding whether to accept output
-- checking constraints
-- validating a patch
-- gating an agent step
+| Use critic when | Use verifier when |
+|---|---|
+| exploring designs | deciding whether to accept output |
+| looking for hidden risks | checking constraints |
+| comparing approaches | validating a patch |
+| hardening a plan | gating an agent step |
 
 Critic prompt:
-
 ```text
 Critique this plan.
 
@@ -504,34 +312,18 @@ Do not rewrite the plan yet.
 ```
 
 Then:
-
 ```text
 Revise the plan using only the issues found above.
 Keep the scope minimal.
 ```
 
-## 7. Tree search / branch-solve-merge
+### 7. Tree search / branch-solve-merge
 
-Use when:
+Use when: early choices strongly affect the result · backtracking may be needed · solution space has branches · independent subproblems can be solved separately.
 
-- early choices strongly affect the result
-- backtracking may be needed
-- the solution space has branches
-- independent subproblems can be solved separately
-
-Good fits:
-
-- complex debugging
-- migration planning
-- dependency upgrade paths
-- architecture choices
-- multi-file refactors
-- agent workflow design
-- release strategy
-- incident analysis
+Good fits: complex debugging, migration planning, dependency upgrade paths, architecture choices, multi-file refactors, agent workflow design, release strategy, incident analysis.
 
 Prompt pattern:
-
 ```text
 Branch the problem into 3 possible solution paths.
 
@@ -546,7 +338,6 @@ Then merge the strongest parts into one final plan.
 ```
 
 For agents:
-
 ```text
 Explore these branches separately:
 1. smallest code change
@@ -560,66 +351,41 @@ Choose one path, or combine them only if combining does not increase scope.
 
 Avoid tree search for simple edits.
 
-Bad:
+| Bad | Use instead |
+|---|---|
+| `Change this button label from Save to Submit. Explore multiple solution trees.` | Direct edit. |
+
+### 8. Deliberation budget
+
+Do not always max out reasoning. Match a budget to task risk.
 
 ```text
-Change this button label from Save to Submit.
-Explore multiple solution trees.
-```
-
-Use direct edit instead.
-
-## 8. Deliberation budget
-
-Do not always max out reasoning.
-
-Use a budget matched to task risk.
-
-```text
-Low risk:
-  direct answer
-
-Medium risk:
-  reason + check
-
-High risk:
-  retrieve + reason + verify
-
-Very high risk:
-  retrieve + independent candidates + verifier + tests/tool execution
+Low risk:       direct answer
+Medium risk:    reason + check
+High risk:      retrieve + reason + verify
+Very high risk: retrieve + independent candidates + verifier + tests/tool execution
 ```
 
 Example budgets:
-
 ```text
 Small syntax question:
   1 pass
 
 Bug diagnosis:
-  2 passes
-  - hypothesis
-  - verification
+  2 passes — hypothesis, verification
 
 Risky refactor:
-  4 passes
-  - understand
-  - plan
-  - implement
-  - verify
+  4 passes — understand, plan, implement, verify
 
 Unknown API:
-  retrieval first
-  reasoning second
+  retrieval first, reasoning second
 ```
 
 ## Agentic development guidance
 
-## Prompt forms
+### Prompt forms
 
-In agentic development, “prompt” means more than chat text.
-
-It includes:
-
+In agentic development, "prompt" means more than chat text. Treat all of these as control surfaces:
 ```text
 - user request
 - system instructions
@@ -635,70 +401,22 @@ It includes:
 - verification gates
 ```
 
-Treat all of these as control surfaces.
+### DO / DON'T — explicit strategy
 
-## DO make reasoning strategy explicit in the prompt
+| DO make reasoning strategy explicit | DON'T ask for "more thought" without defining better |
+|---|---|
+| Bad: `Fix the bug.` | Bad: `Think harder.` |
+| Better: `Fix the bug with the smallest safe change.`<br>Process:<br>1. Identify the failing behaviour.<br>2. Find the smallest relevant code path.<br>3. Make only the required edit.<br>4. Run the narrowest relevant test.<br>5. Report what changed and how it was verified. | Better: Before answering, check:<br>- are there missing facts?<br>- are there conflicting constraints?<br>- does the solution depend on current API behaviour?<br>- can the answer be verified?<br>- what would make this answer wrong? |
 
-Bad:
+### DO separate generation from verification
 
-```text
-Fix the bug.
-```
+| Bad | Better |
+|---|---|
+| `Write the code and make sure it is correct.` | Step 1: Propose the minimal code change.<br>Step 2: Apply the change.<br>Step 3: Verify against the original requirement.<br>Step 4: Run the narrowest relevant test.<br>Step 5: If verification fails, stop and report the failure. |
 
-Better:
-
-```text
-Fix the bug with the smallest safe change.
-
-Process:
-1. Identify the failing behaviour.
-2. Find the smallest relevant code path.
-3. Make only the required edit.
-4. Run the narrowest relevant test.
-5. Report what changed and how it was verified.
-```
-
-## DON’T ask for “more thought” without defining what better means
-
-Bad:
-
-```text
-Think harder.
-```
-
-Better:
-
-```text
-Before answering, check:
-- are there missing facts?
-- are there conflicting constraints?
-- does the solution depend on current API behaviour?
-- can the answer be verified?
-- what would make this answer wrong?
-```
-
-## DO separate generation from verification
-
-Bad:
-
-```text
-Write the code and make sure it is correct.
-```
-
-Better:
-
-```text
-Step 1: Propose the minimal code change.
-Step 2: Apply the change.
-Step 3: Verify against the original requirement.
-Step 4: Run the narrowest relevant test.
-Step 5: If verification fails, stop and report the failure.
-```
-
-## DO make stop conditions explicit
+### DO make stop conditions explicit
 
 Useful for agents:
-
 ```text
 Stop if:
 - required files are missing
@@ -708,28 +426,11 @@ Stop if:
 - the tool output contradicts the current plan
 ```
 
-Why:
+Why: without stop conditions, extra reasoning often becomes extra scope.
 
-```text
-Without stop conditions, extra reasoning often becomes extra scope.
-```
+### DO use more compute before irreversible or broad changes
 
-## DO use more compute before irreversible or broad changes
-
-Examples:
-
-- deleting files
-- changing schemas
-- updating dependencies
-- modifying auth
-- altering routing
-- broad refactors
-- changing generated files
-- editing CI/CD
-- changing permissions
-- touching security-sensitive code
-
-Prompt pattern:
+Examples: deleting files, changing schemas, updating dependencies, modifying auth, altering routing, broad refactors, changing generated files, editing CI/CD, changing permissions, touching security-sensitive code.
 
 ```text
 Before making changes, classify the risk.
@@ -741,32 +442,24 @@ If high risk:
 - prefer a reversible patch
 ```
 
-## DON’T let agents use reasoning to justify scope creep
+### DON'T let agents use reasoning to justify scope creep
 
-Bad behaviour:
+| Bad behaviour | Guardrail |
+|---|---|
+| The agent sees a small bug and rewrites nearby code because it found a "better" design. | Make the smallest change that satisfies the request. Do not refactor, rename, reformat, reorder, or change adjacent behaviour unless required. If a larger change seems useful, report it separately. |
 
-```text
-The agent sees a small bug and rewrites nearby code because it found a “better” design.
-```
+### Where extra reasoning helps most in coding
 
-Guardrail:
+| Area | Use more reasoning? | Notes |
+|---|---|---|
+| Debugging | Yes | Debugging is often a search problem. |
+| Planning | Yes | Benefits from decomposition, constraints, sequencing, risk checks. |
+| Refactoring | Yes, but constrain hard | Preserve public behaviour; no unrelated changes. |
+| Fact lookup | No — retrieve first | Answer only from retrieved evidence. |
+| Dependency/API work | Retrieval first, then reasoning | Check current docs/source for the version in use. |
+| Security-sensitive work | Retrieval + verification | Do not rely on memory. |
 
-```text
-Make the smallest change that satisfies the request.
-Do not refactor, rename, reformat, reorder, or change adjacent behaviour unless required.
-If a larger change seems useful, report it separately.
-```
-
-## Where extra reasoning helps most in coding
-
-## Debugging
-
-Use more reasoning.
-
-Debugging is often a search problem.
-
-Good prompt:
-
+Debugging prompt:
 ```text
 Diagnose the failure.
 
@@ -778,21 +471,9 @@ Use this order:
 5. Propose the smallest test or inspection to distinguish them.
 6. Make only the fix supported by evidence.
 ```
+Avoid: `Guess the fix from the error message alone.`
 
-Avoid:
-
-```text
-Guess the fix from the error message alone.
-```
-
-## Planning
-
-Use more reasoning.
-
-Planning benefits from decomposition, constraints, sequencing, and risk checks.
-
-Good prompt:
-
+Planning prompt:
 ```text
 Create an implementation plan.
 
@@ -805,12 +486,7 @@ Include:
 - rollback points
 ```
 
-## Refactoring
-
-Use more reasoning, but constrain it hard.
-
-Good prompt:
-
+Refactoring prompt:
 ```text
 Refactor only the named area.
 
@@ -823,12 +499,7 @@ Constraints:
 - report any larger cleanup separately
 ```
 
-## Fact lookup
-
-Do not use more reasoning first.
-
-Good prompt:
-
+Fact lookup prompt:
 ```text
 Use current official docs or source code.
 
@@ -837,12 +508,7 @@ If evidence is missing or conflicting, say so.
 Do not infer current API behaviour from memory.
 ```
 
-## Dependency/API work
-
-Use retrieval first, then reasoning.
-
-Good prompt:
-
+Dependency/API prompt:
 ```text
 Check the current docs/source for this version.
 
@@ -853,12 +519,7 @@ Then:
 - include a verification command
 ```
 
-## Security-sensitive work
-
-Use retrieval and verification.
-
-Good prompt:
-
+Security-sensitive prompt:
 ```text
 Do not rely on memory.
 
@@ -873,10 +534,7 @@ Separate:
 
 ## Prompt patterns for test-time compute
 
-## Pattern: reasoned answer
-
-Use for medium-complexity tasks.
-
+**Reasoned answer** — medium-complexity tasks:
 ```text
 Answer the question.
 
@@ -889,10 +547,7 @@ Before finalising:
 Return only the final answer and the checks.
 ```
 
-## Pattern: candidates + selection
-
-Use when multiple approaches are plausible.
-
+**Candidates + selection** — multiple plausible approaches:
 ```text
 Give 3 candidate solutions.
 
@@ -906,10 +561,7 @@ For each:
 Then choose the best candidate for the stated constraints.
 ```
 
-## Pattern: hypothesis debugging
-
-Use for bugs.
-
+**Hypothesis debugging** — bugs:
 ```text
 Given the error and code, produce 3 hypotheses.
 
@@ -922,10 +574,7 @@ Then choose the next action.
 Do not patch until a hypothesis is supported.
 ```
 
-## Pattern: verifier gate
-
-Use before accepting output.
-
+**Verifier gate** — before accepting output:
 ```text
 Verify the answer against the original request.
 
@@ -941,10 +590,7 @@ Return PASS or FAIL.
 If FAIL, list only required fixes.
 ```
 
-## Pattern: source-grounded reasoning
-
-Use for current or exact facts.
-
+**Source-grounded reasoning** — current or exact facts:
 ```text
 Use sources first.
 
@@ -954,13 +600,10 @@ Rules:
 - cite the source for each important factual claim
 - distinguish source facts from inference
 - do not fill gaps from memory
-- say “not found” when evidence is missing
+- say "not found" when evidence is missing
 ```
 
-## Pattern: implementation with gated verification
-
-Use for agentic coding.
-
+**Implementation with gated verification** — agentic coding:
 ```text
 Implement the requested change.
 
@@ -991,253 +634,83 @@ Rules:
 
 ## Failure modes
 
-## 1. Confident nonsense
-
-Cause:
-
-```text
-The model spends more effort rationalising an unsupported answer.
-```
-
-Mitigation:
-
-```text
-Ask for evidence before reasoning.
-Ask for uncertainty.
-Ask what would falsify the answer.
-```
-
-## 2. Reasoning theatre
-
-Cause:
-
-```text
-The model produces long step-by-step text without improving correctness.
-```
-
-Mitigation:
-
-```text
-Ask for checks, not a transcript.
-Use tests, tools, or sources.
-```
-
-## 3. Candidate collapse
-
-Cause:
-
-```text
-Multiple candidates are superficial variants of the same idea.
-```
-
-Mitigation:
-
-```text
-Require candidates to use different assumptions or mechanisms.
-```
-
-Better prompt:
-
-```text
-Generate 3 genuinely different approaches.
-They must differ in mechanism, not wording.
-```
-
-## 4. Bad verifier
-
-Cause:
-
-```text
-The same model approves its own flawed answer.
-```
-
-Mitigation:
-
-```text
-Give the verifier explicit criteria.
-Use external checks where possible.
-Prefer tests over self-review.
-```
-
-## 5. Extra reasoning increases scope
-
-Cause:
-
-```text
-The model discovers adjacent improvements and treats them as part of the task.
-```
-
-Mitigation:
-
-```text
-Define non-goals.
-Require minimal edits.
-Report optional improvements separately.
-```
-
-## 6. Voting selects a popular wrong answer
-
-Cause:
-
-```text
-Samples share the same false assumption.
-```
-
-Mitigation:
-
-```text
-Use source grounding.
-Use independent evidence.
-Require adversarial checks.
-```
+| # | Failure | Cause | Mitigation |
+|---|---|---|---|
+| 1 | Confident nonsense | The model spends more effort rationalising an unsupported answer. | Ask for evidence before reasoning. Ask for uncertainty. Ask what would falsify the answer. |
+| 2 | Reasoning theatre | The model produces long step-by-step text without improving correctness. | Ask for checks, not a transcript. Use tests, tools, or sources. |
+| 3 | Candidate collapse | Multiple candidates are superficial variants of the same idea. | Require candidates to use different assumptions or mechanisms. Better prompt: `Generate 3 genuinely different approaches. They must differ in mechanism, not wording.` |
+| 4 | Bad verifier | The same model approves its own flawed answer. | Give the verifier explicit criteria. Use external checks where possible. Prefer tests over self-review. |
+| 5 | Extra reasoning increases scope | The model discovers adjacent improvements and treats them as part of the task. | Define non-goals. Require minimal edits. Report optional improvements separately. |
+| 6 | Voting selects a popular wrong answer | Samples share the same false assumption. | Use source grounding. Use independent evidence. Require adversarial checks. |
 
 ## Evergreen principles
 
-## 1. More compute is not more truth
+### 1. More compute is not more truth
 
-Extra reasoning can improve derivation.
-
-It cannot create missing facts.
-
+Extra reasoning can improve derivation. It cannot create missing facts.
 ```text
 Reasoning improves use of known information.
 Retrieval improves access to missing information.
 Verification improves trust.
 ```
 
-## 2. Match the strategy to the bottleneck
+### 2. Match the strategy to the bottleneck
 
 ```text
-Unclear goal:
-  clarify or state assumptions
-
-Missing facts:
-  retrieve
-
-Hard derivation:
-  reason step by step
-
-Many plausible paths:
-  generate candidates
-
-Risky answer:
-  verify
-
-Executable task:
-  test
+Unclear goal:        clarify or state assumptions
+Missing facts:        retrieve
+Hard derivation:      reason step by step
+Many plausible paths: generate candidates
+Risky answer:         verify
+Executable task:      test
 ```
 
-## 3. Prefer checkable reasoning over verbose reasoning
+### 3. Prefer checkable reasoning over verbose reasoning
 
-Bad:
+| Bad | Better |
+|---|---|
+| `Explain your reasoning in detail.` | `Show assumptions, checks, and final answer.` |
 
-```text
-Explain your reasoning in detail.
-```
+### 4. Use multiple candidates only when selection is possible
 
-Better:
+Multiple candidates are useful only with: a scoring rubric, evidence, tests, constraints, a verifier. Without these, best-of-N is just more guesses.
 
-```text
-Show assumptions, checks, and final answer.
-```
+### 5. Use verifiers for constraints, not taste
 
-## 4. Use multiple candidates only when selection is possible
+| Good verifier criteria | Weak verifier criteria |
+|---|---|
+| compiles | looks good |
+| tests pass | seems reasonable |
+| requirement satisfied | is elegant |
+| no unrelated files changed | feels right |
+| no unsupported factual claims | |
+| no public API change | |
 
-Multiple candidates are useful only if you have:
+### 6. Use tools when the world matters
 
-```text
-- a scoring rubric
-- evidence
-- tests
-- constraints
-- a verifier
-```
+For software engineers, the best verifier is often not another prompt. It is: typecheck, unit test, integration test, lint, build, grep, git diff, runtime reproduction, official docs, source inspection.
 
-Without these, best-of-N is just more guesses.
+### 7. Spend compute where mistakes are expensive
 
-## 5. Use verifiers for constraints, not taste
+| Use deeper reasoning for | Use direct execution for |
+|---|---|
+| high blast radius | low-risk edits |
+| hard rollback | obvious typo fixes |
+| security impact | small copy changes |
+| data migration | mechanical changes with tests |
+| dependency upgrade | |
+| production incident | |
+| unclear ownership | |
+| flaky behaviour | |
 
-Good verifier criteria:
-
-```text
-- compiles
-- tests pass
-- requirement satisfied
-- no unrelated files changed
-- no unsupported factual claims
-- no public API change
-```
-
-Weak verifier criteria:
-
-```text
-- looks good
-- seems reasonable
-- is elegant
-- feels right
-```
-
-## 6. Use tools when the world matters
-
-For software engineers, the best verifier is often not another prompt.
-
-It is:
-
-```text
-- typecheck
-- unit test
-- integration test
-- lint
-- build
-- grep
-- git diff
-- runtime reproduction
-- official docs
-- source inspection
-```
-
-## 7. Spend compute where mistakes are expensive
-
-Use deeper reasoning for:
-
-```text
-- high blast radius
-- hard rollback
-- security impact
-- data migration
-- dependency upgrade
-- production incident
-- unclear ownership
-- flaky behaviour
-```
-
-Use direct execution for:
-
-```text
-- low-risk edits
-- obvious typo fixes
-- small copy changes
-- mechanical changes with tests
-```
-
-## 8. Easy, medium, impossible
+### 8. Easy, medium, impossible
 
 Before spending more inference effort, classify the task:
-
 ```text
-Easy:
-  model likely knows/derives it directly.
-  Use direct answer.
-
-Medium:
-  model may solve it with decomposition/checking.
-  Use reasoning + verification.
-
-Impossible from context:
-  missing facts or underspecified.
-  Retrieve, inspect, ask, or state limits.
+Easy:      model likely knows/derives it directly. Use direct answer.
+Medium:    model may solve it with decomposition/checking. Use reasoning + verification.
+Impossible from context: missing facts or underspecified. Retrieve, inspect, ask, or state limits.
 ```
-
 Do not treat impossible-from-context as hard reasoning.
 
 ## Recommended default for agentic coding prompts

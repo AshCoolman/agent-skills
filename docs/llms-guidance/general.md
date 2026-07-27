@@ -2,222 +2,93 @@
 
 ## Core idea
 
-**A prompt should help the model:**
+A prompt should help the model:
+1. Find the right information
+2. Use enough effort
+3. Check its answer
 
-1. find the right information
-2. use enough effort
-3. check its answer
+LLMs often know a fact but fail to recover it from vague descriptions. This relates to the **reversal curse**: if a model learns "Tally Hall are a Michigan band known for coloured ties", it may fail on "Which Michigan band wore coloured ties?"
 
-LLMs are not perfect databases. They can know a fact but fail to recover it from a vague description.
-
-Example:
-
-- “Who are Tally Hall?” is easy for many models.
-- “What was that weird band from Michigan from the 2000s that wore coloured ties?” can fail.
-
-This relates to the **reversal curse**.
-
-Source: “The Reversal Curse: LLMs trained on ‘A is B’ fail to learn ‘B is A’”  
+Source: "The Reversal Curse: LLMs trained on 'A is B' fail to learn 'B is A'"  
 https://arxiv.org/abs/2309.12288
-
-Plain version:
-
-> If a model has learned “Tally Hall are a Michigan band known for coloured ties”, that does not guarantee it can answer “Which Michigan band wore coloured ties?”
-
-The direction of the question matters.
 
 ---
 
 ## 1. Give structured clues
 
-Weak prompt:
+| Weak | Better |
+|------|--------|
+| "What was that weird band from Michigan from the 2000s that wore coloured ties?" | Structure the clues: list candidates → compare each against clues → choose best match. |
 
-```text
-What was that weird band from Michigan from the 2000s that wore coloured ties?
-```
-
-Better prompt:
-
-```text
-I am trying to identify a band.
-
-Known clues:
-- from Michigan, possibly Ann Arbor
-- active in the 2000s
-- quirky indie/pop/rock style
-- known for each member wearing a different coloured tie
-
-List likely candidates, compare each one against the clues, then give the best answer.
-```
-
-Why this helps:
-
-The weak prompt asks the model to jump from a vague description to a name.
-
-The better prompt asks it to:
-
-1. generate candidates
-2. compare candidates with the clues
-3. choose the best match
+Structured prompts force intermediate steps (generate, compare, choose) instead of jumping vague description→name.
 
 ---
 
 ## 2. Turn recall into recognition
 
-Recall is harder than recognition.
+Recall is harder than recognition. LLMs show the same pattern.
 
-Hard:
+| Weak | Better |
+|------|--------|
+| "What tool am I thinking of?" | Generate 10 likely tools. Rule each in/out against clues. Keep near misses visible. |
+| (No candidates given) | If you have candidates: "Could it be A, B, C, or something else? Compare each against clues." |
 
-```text
-Name every US president.
-```
-
-Easier:
-
-```text
-Was Abraham Lincoln a US president?
-Was James Monroe a US president?
-Was Benjamin Franklin a US president?
-```
-
-LLMs can show a similar pattern.
-
-Weak prompt:
-
-```text
-What tool am I thinking of?
-```
-
-Better prompt:
-
-```text
-Generate 10 likely tools that match this description.
-Then rule them in or out against each clue.
-Keep near misses visible.
-```
-
-If you already have candidates:
-
-```text
-Could it be Tool A, Tool B, Tool C, or something else?
-Compare each option against the clues and choose the best answer.
-```
-
-Related source:  
-https://arxiv.org/abs/2410.18808
+Source: https://arxiv.org/abs/2410.18808
 
 ---
 
 ## 3. Repeat the important constraint
 
-There is research suggesting that repeating prompts can improve some non-reasoning models.
-
-Source: “Prompt Repetition Improves Non-Reasoning LLMs”  
-https://arxiv.org/abs/2512.14982
-
-Do not paste the whole prompt twice as a ritual.
-
-Repeat the important constraint instead.
+Research suggests repeating constraints improves some non-reasoning models. Don't paste the whole prompt twice; repeat only the critical constraint.
 
 Example:
-
 ```text
 Task: identify the band from the clues.
-
-Important: the answer must satisfy all clues, not just one.
-
-Clues:
-1. Michigan / Ann Arbor
-2. 2000s
-3. band
-4. known for coloured ties
-
-Before answering, check the final answer against every clue.
+Important: the answer must satisfy ALL clues, not just one.
 ```
 
 This reduces answers that match only one clue.
+
+Source: "Prompt Repetition Improves Non-Reasoning LLMs"  
+https://arxiv.org/abs/2512.14982
 
 ---
 
 ## 4. Ask for candidates before the final answer
 
-Weak prompt:
+| Weak | Better |
+|------|--------|
+| "What is the answer?" | Give 5 possible answers. For each, list matching and non-matching clues. Then choose the best. |
 
-```text
-What is the answer?
-```
-
-Better prompt:
-
-```text
-Give 5 possible answers.
-For each one, list which clues it matches and which clues it does not match.
-Then choose the best answer.
-```
-
-Use this when:
-
-- the question is vague
-- the answer is obscure
-- several answers could seem plausible
-- the model may latch onto one clue too early
+Use when: the question is vague, answer is obscure, multiple answers seem plausible, or the model may latch onto one clue early.
 
 ---
 
 ## 5. Use step-by-step prompts for reasoning, not for everything
 
-“Think step by step” can help on reasoning tasks.
+"Think step by step" helps on reasoning tasks but hurts on simple queries.
 
-Source: “Large Language Models are Zero-Shot Reasoners”  
+Source: "Large Language Models are Zero-Shot Reasoners"  
 https://arxiv.org/abs/2205.11916
 
-Use it for:
+| Use step-by-step for | NOT for |
+|---|---|
+| Maths, logic, planning, debugging, comparing options, multi-step tasks | Simple facts, current facts, exact API details, obscure trivia, version-specific coding |
 
-- maths
-- logic
-- planning
-- debugging
-- comparing options
-- multi-step tasks
-
-Do not use it for:
-
-- simple facts
-- current facts
-- exact API details
-- obscure trivia
-- version-specific coding questions
-
-Weak use:
-
-```text
-Think step by step. What is the capital of France?
-```
-
-Better use:
-
-```text
-Find the bug.
-
-First identify what the code is trying to do.
-Then trace the failing path.
-Then give the smallest fix.
-Then give a command to verify it.
-```
+| Bad: | Good: |
+|---|---|
+| "Think step by step. What is the capital of France?" | "Find the bug: (1) identify what the code tries to do, (2) trace the failing path, (3) give the smallest fix, (4) give a verification command." |
 
 ---
 
-## 6. Use more than one reasoning path for hard problems
+## 6. Use multiple reasoning paths for hard problems
 
-For hard reasoning tasks, one attempt may be wrong.
+For hard reasoning tasks, ask the model to generate multiple solutions, check each, and pick the survivor.
 
-Self-consistency means asking the model to consider multiple possible solutions and choose the one that survives checking.
-
-Source: “Self-Consistency Improves Chain of Thought Reasoning in Language Models”  
+Source: "Self-Consistency Improves Chain of Thought Reasoning in Language Models"  
 https://arxiv.org/abs/2203.11171
 
-Simple prompt:
-
+Pattern:
 ```text
 Generate 3 possible solutions.
 Check each one.
@@ -226,10 +97,9 @@ State any remaining uncertainty.
 ```
 
 For coding:
-
 ```text
 Generate 3 possible causes.
-For each cause, say what evidence would confirm or reject it.
+For each cause, name evidence that would confirm or reject it.
 Choose the most likely cause.
 Give the smallest fix.
 Give the verification command.
@@ -239,165 +109,66 @@ Give the verification command.
 
 ## 7. Do not treat chain-of-thought as proof
 
-A long explanation can still be wrong.
+Long explanations can still be wrong. Research suggests extra tokens can help models compute, even when tokens are not meaningful human reasoning.
 
-Some research suggests that extra tokens can help models compute, even when the tokens are not meaningful human reasoning.
-
-Source: “Let’s Think Dot by Dot: Hidden Computation in Transformer Language Models”  
+Source: "Let's Think Dot by Dot: Hidden Computation in Transformer Language Models"  
 https://arxiv.org/abs/2404.15758
 
-Less useful:
-
-```text
-Explain your full reasoning in detail.
-```
-
-More useful:
-
-```text
-Return:
-- answer
-- evidence
-- checks performed
-- uncertainty
-- how to verify
-```
-
-For coding:
-
-```text
-Return:
-- files changed
-- commands run
-- PASS/FAIL result
-- remaining assumptions
-```
+| Less useful | More useful |
+|---|---|
+| "Explain your full reasoning in detail." | Return: answer, evidence, checks performed, uncertainty, how to verify. |
+| (For coding) Any lengthy explanation | Return: files changed, commands run, PASS/FAIL result, remaining assumptions. |
 
 ---
 
 ## 8. Use sources for factual questions
 
-LLMs can be wrong about facts, especially when the facts are:
+LLMs are unreliable on: current, obscure, legal, medical, financial, version-specific, API-specific, or package-specific facts. Use retrieval.
 
-- current
-- obscure
-- legal
-- medical
-- financial
-- version-specific
-- API-specific
-- package-specific
-
-For those cases, use retrieval.
-
-Source: “Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks”  
+Source: "Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"  
 https://arxiv.org/abs/2005.11401
 
-Source: “ReAct: Synergizing Reasoning and Acting in Language Models”  
+Source: "ReAct: Synergizing Reasoning and Acting in Language Models"  
 https://arxiv.org/abs/2210.03629
 
-Prompt:
-
-```text
-Use current primary sources.
-Do not rely on memory.
-Quote or cite the exact source for each important claim.
-Separate facts from inference.
-```
-
-For coding:
-
-```text
-Use the current official docs for this exact library version.
-Do not rely on memory for API names.
-Show the source link for any API claim.
-```
+| For factual claims | For coding |
+|---|---|
+| Use primary sources. Quote or cite the exact source. Separate facts from inference. | Use current official docs for the exact library version. Quote source links for API claims. Do not rely on memory. |
 
 ---
 
 ## 9. Give examples when format matters
 
-Models are sensitive to wording and format.
+Models are sensitive to wording and format. Examples work better than adjectives.
 
-Source: “The State of What Art? A Call for Multi-Prompt LLM Evaluation”  
+Source: "The State of What Art? A Call for Multi-Prompt LLM Evaluation"  
 https://arxiv.org/abs/2401.00595
 
 Source: POSIX prompt sensitivity work  
 https://adobe.mdsr.live/research/posix/
 
-Weak prompt:
-
-```text
-Be concise and technical.
-```
-
-Better prompt:
-
-```text
-Use this format:
-
-Root cause: ...
-Evidence: ...
-Fix: ...
-Verify: ...
-
-Now answer the new case in that format.
-```
-
-Examples are usually better than adjectives.
+| Weak | Better |
+|---|---|
+| "Be concise and technical." | Show format in an example, then say "Now answer in that format." |
 
 ---
 
 ## 10. For agentic coding, constrain the loop
 
-Weak prompt:
+| Weak | Better |
+|---|---|
+| "Act as a senior engineer." | Define: Goal (one concrete outcome), Constraints (minimal diff, no unrelated refactors, current docs, stop on 2nd fail), Process (5 steps: inspect, state intent, apply, verify, report). |
 
-```text
-Act as a senior engineer.
-```
-
-Better prompt:
-
-```text
-Goal:
-<one concrete outcome>
-
-Constraints:
-- minimal diff
-- no unrelated refactors
-- use current official docs
-- stop on failing verification
-
-Process:
-1. Inspect relevant files.
-2. State the intended minimal change.
-3. Apply the change.
-4. Run focused verification.
-5. If the same action fails twice, stop and report what was tried.
-
-Output:
-- changed files
-- commands run
-- PASS/FAIL result
-- remaining uncertainty
-```
-
-This is better because it controls behaviour.
+Constraints control behavior; vague roles do not.
 
 ---
 
 ## 11. General prompt pattern
 
 ```text
-Task:
-<what you want>
-
-Known facts:
-<facts or clues>
-
-Constraints:
-<must be true>
-
+Task: <what you want>
+Known facts: <facts or clues>
+Constraints: <must be true>
 Process:
 1. Generate candidates.
 2. Check candidates against the constraints.
@@ -411,31 +182,30 @@ Process:
 ## 12. Coding prompt pattern
 
 ```text
-Task:
-<exact change wanted>
+Task: <exact change wanted>
 
 Constraints:
-- minimal change only
-- do not rename, reorder, or refactor unrelated code
-- preserve existing style
-- use current official docs if API behaviour matters
+- Minimal change only
+- Do not rename, reorder, or refactor unrelated code
+- Preserve existing style
+- Use current official docs if API behaviour matters
 
 Before editing:
-- inspect the relevant files
-- state the exact intended change
+- Inspect relevant files
+- State the exact intended change
 
 After editing:
-- return the full updated file
-- run the smallest useful verification
-- report PASS/FAIL
-- report anything not verified
+- Return the full updated file
+- Run the smallest useful verification
+- Report PASS/FAIL
+- Report anything not verified
 ```
 
 ---
 
 ## 13. Search terms
 
-```text
+```
 "reversal curse" "LLMs trained on A is B"
 "Rethinking the Reversal Curse of LLMs"
 "Delving into the Reversal Curse"
@@ -447,14 +217,12 @@ After editing:
 "prompt sensitivity index POSIX LLM"
 "ReAct synergizing reasoning and acting"
 "retrieval augmented generation knowledge intensive NLP"
-"generated knowledge prompting commonsense reasoning"
 ```
 
 ---
 
 ## 14. Summary
 
-```text
 1. Ask from the easiest direction.
 2. Give clues as structured facts.
 3. Generate candidates before choosing.
@@ -465,4 +233,3 @@ After editing:
 8. Use sources for factual or current claims.
 9. Give examples when format matters.
 10. For agents, define the loop and verification.
-```

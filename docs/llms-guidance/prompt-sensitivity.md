@@ -31,160 +31,36 @@ Sources worth keeping:
 
 ## 1. Replace “good prompt” with “stable task shape”
 
-A prompt is weaker when it depends on prose interpretation.
+A stable task shape reduces prompt sensitivity. Define:
+- role, goal, input, constraints, allowed changes, required output, stop condition, verification step
 
-A prompt is stronger when it gives the model a stable task shape:
+| DO | DON'T |
+|----|-------|
+| Make the smallest change that fixes the failing test.<br/><br/>Constraints: Do not rename files. Do not reformat unrelated code. Do not change public APIs. Return the full modified file. Explain only the changed lines.<br/><br/>Stop when: the failing test passes, no unrelated tests fail. | Improve this component. |
 
-```text
-- role
-- goal
-- input
-- constraints
-- allowed changes
-- required output
-- stop condition
-- verification step
-```
-
-Bad:
-
-```text
-Improve this component.
-```
-
-Better:
-
-```text
-Make the smallest change that fixes the failing test.
-
-Constraints:
-- Do not rename files.
-- Do not reformat unrelated code.
-- Do not change public APIs.
-- Return the full modified file.
-- Explain only the changed lines.
-
-Stop when:
-- the failing test passes
-- no unrelated tests fail
-```
-
-Practical team rule:
-
-```text
-Every reusable agent prompt should define:
-1. what the agent may change
-2. what it must not change
-3. what evidence proves the task is done
-```
-
-This reduces prompt sensitivity because the agent has fewer degrees of freedom.
+**Team rule:** Every reusable agent prompt should define what may change, what must not change, and what proves done. Fewer degrees of freedom = lower sensitivity.
 
 ---
 
 ## 2. Use examples to define judgment calls
 
-Instructions are often too abstract.
+Examples are stronger than abstract rules for judgment-heavy tasks (minimal vs over-broad edits, good vs risky dependency bumps, real bug vs speculation).
 
-Examples are better when the task contains judgment:
+| DO | DON'T |
+|----|-------|
+| Minimal change means:<br/>Allowed: one-line condition fix, regression test, type update if needed<br/>Not allowed: variable renames, file moves, rewrites, unrelated formatting, adjacent issues<br/><br/>Example of acceptable: one-line condition fix + one regression test<br/>Example of unacceptable: rewrite with new abstraction, import changes across files, unrelated snapshot updates | Make minimal changes. |
 
-```text
-- good vs bad refactor
-- acceptable vs risky dependency change
-- useful vs noisy summary
-- minimal vs over-broad code edit
-- real bug vs speculative issue
-```
-
-Bad:
-
-```text
-Make minimal changes.
-```
-
-Better:
-
-```text
-Minimal change means:
-
-Allowed:
-- changing the condition that causes the bug
-- adding a regression test for that bug
-- updating a nearby type if required
-
-Not allowed:
-- renaming variables for style
-- moving files
-- replacing the implementation
-- changing unrelated formatting
-- fixing nearby issues not requested
-```
-
-Even better:
-
-```text
-Example of acceptable change:
-- one-line condition fix
-- one focused regression test
-
-Example of unacceptable change:
-- replacing the component with a new abstraction
-- changing imports across unrelated files
-- updating snapshots unrelated to the bug
-```
-
-Practical team rule:
-
-```text
-When a prompt contains vague words like "clean", "simple", "robust", "minimal", "safe", or "good", add examples.
-```
-
-These words are prompt-sensitivity traps.
-
-Research on the gradable adjective "strong" shows models apply an implicit,
-context-dependent threshold for when the word counts as true (arXiv:2305.01020)
-— evidence that vague terms carry a fuzzy boundary the model has to infer,
-not a fixed cutoff you can rely on it guessing the same way twice. The paper
-studies "strong" specifically, not "clean"/"simple"/"robust", and does not
-compare thresholds across different models — treat the extension to other
-vague adjectives and cross-model variation as a reasonable inference, not a
-tested finding.
+**Team rule:** Avoid "clean", "simple", "robust", "minimal", "safe", "good" without examples — these are prompt-sensitivity traps. Research on gradable adjectives like "strong" shows models apply context-dependent, inconsistent thresholds (arXiv:2305.01020). Add concrete examples instead.
 
 ---
 
 ## 3. Prefer artifacts over conversation
 
-Agentic workflows become brittle when the important context only exists in the chat.
+Workflows brittle when context exists only in chat. Use durable files: TASK.md, PLAN.md, ACCEPTANCE.md, BLOCKED.md, DECISIONS.md, TEST_NOTES.md, CHANGELOG.md.
 
-Prefer durable artifacts:
-
-```text
-- TASK.md
-- PLAN.md
-- ACCEPTANCE.md
-- BLOCKED.md
-- DECISIONS.md
-- TEST_NOTES.md
-- CHANGELOG.md
-```
-
-Bad workflow:
-
-```text
-Tell the agent what to do in chat.
-Agent works from memory.
-Agent claims success.
-```
-
-Better workflow:
-
-```text
-Write the task into a file.
-Write acceptance criteria into a file.
-Agent updates progress in a file.
-Agent records what it changed.
-Agent records what it could not verify.
-```
+| BAD WORKFLOW | BETTER WORKFLOW |
+|--------------|-----------------|
+| Tell agent in chat. Agent works from memory. Agent claims success. | Write task to file. Write acceptance to file. Agent updates progress. Agent records changes and unverified areas. |
 
 Useful pattern:
 
@@ -210,535 +86,160 @@ Report:
 <exact output expected at the end>
 ```
 
-Practical team rule:
-
-```text
-If the task matters, put it in the repo.
-Do not leave the task definition only in the chat.
-```
-
-This makes the work less sensitive to chat phrasing and context-window drift.
+**Team rule:** Important tasks go in the repo, not just chat. Reduces sensitivity to phrasing and context drift.
 
 ---
 
 ## 4. Split agent work into narrow stages
 
-Large prompts are sensitive because they bundle too many decisions.
+Large prompts bundle decisions and are sensitive.
 
-Bad:
+| DON'T | DO |
+|-------|-----|
+| Implement auth, improve UI, clean code, add tests, update docs. | Stage 1: inspect. Stage 2: propose files. Stage 3: implement. Stage 4: verify. Stage 5: report risks. |
 
-```text
-Implement auth, improve the UI, clean up the code, add tests, and update docs.
-```
+Strong default loop for code:
+1. Read  2. Restate scope  3. Identify files  4. Make minimal change  5. Run targeted checks  6. Run broader checks if cheap  7. Report result
 
-Better:
-
-```text
-Stage 1: inspect only
-Stage 2: propose exact files to change
-Stage 3: implement smallest change
-Stage 4: run verification
-Stage 5: summarize risks and leftovers
-```
-
-For coding agents, a strong default loop is:
-
-```text
-1. Read
-2. Restate scope
-3. Identify files
-4. Make minimal change
-5. Run targeted checks
-6. Run broader checks if cheap
-7. Report exact result
-```
-
-Practical team rule:
-
-```text
-Do not ask an agent to design, implement, verify, and refactor in one unbounded step.
-```
-
-Use separate prompts for separate cognitive modes:
-
-```text
-- investigator
-- planner
-- implementer
-- reviewer
-- verifier
-```
-
-This matters because each mode has different failure risks.
-
-An investigator should not edit code.
-
-An implementer should not silently expand scope.
-
-A verifier should not trust the implementer’s summary.
+**Team rule:** Separate cognitive modes (investigator, planner, implementer, reviewer, verifier) = different failure risks. Investigator doesn’t edit. Implementer doesn’t expand scope. Verifier doesn’t trust implementer’s claim.
 
 ---
 
 ## 5. Make “do not change” as explicit as “do change”
 
-Many agent failures are caused by helpful overreach.
+Many failures come from helpful overreach. Words like “clean up”, “improve”, “modernize”, “while you're there” trigger scope creep. **Forbidden actions are essential.**
 
-The model sees adjacent problems and tries to fix them.
+| Domain | Do Not Change |
+|--------|---------------|
+| General | Routing, token storage format, API response shape, package versions, lint config, formatting outside touched lines |
+| Frontend | Component names, DOM structure (unless required), accessible labels (unless requested), snapshots (without explanation), state management, new dependencies |
+| Backend/API | Public response shape, persistence format, retries, caching, validation, permissions |
 
-That makes output sensitive to wording like:
-
-```text
-clean up
-improve
-make better
-modernize
-tidy
-while you're there
-```
-
-For agentic development, forbidden actions are essential.
-
-Example:
-
-```text
-Change only:
-- src/auth/session.ts
-- tests/session.test.ts
-
-Do not change:
-- routing
-- token storage format
-- API response shape
-- package versions
-- lint config
-- formatting outside touched lines
-```
-
-For frontend work:
-
-```text
-Do not:
-- change component names
-- alter DOM structure unless required
-- change accessible labels unless requested
-- update snapshots without explaining why
-- replace existing state management
-- introduce new dependencies
-```
-
-For backend/API work:
-
-```text
-Do not:
-- change public response shape
-- change persistence format
-- add retries
-- add caching
-- weaken validation
-- broaden permissions
-```
-
-Practical team rule:
-
-```text
-Every implementation prompt should include a "Do not change" section.
-```
-
-This is one of the simplest ways to reduce prompt sensitivity in coding agents.
+**Team rule:** Every implementation prompt needs a "Do not change" section. Simplest way to reduce coding-agent sensitivity.
 
 ---
 
 ## 6. Ask for evidence, not confidence
 
-Do not ask:
+| DON'T ASK | DO ASK |
+|-----------|--------|
+| Are you sure? Does this work? Is this correct? (invites plausible summaries) | What command did you run? What passed? What failed? What wasn't checked? What files changed? What behavior proves the fix? |
 
-```text
-Are you sure?
-Does this work?
-Is this correct?
+**Report format:**
+```
+Changed: - <file>: <reason>
+Verified: - <command>: PASS
+Not verified: - <thing>: <reason>
+Risk: - <specific risk or "none found">
 ```
 
-These invite plausible summaries.
+**Team rule:** Report verifiable facts, not self-assessments.
 
-Ask for evidence:
-
-```text
-What command did you run?
-What passed?
-What failed?
-What was not checked?
-What files changed?
-What behaviour proves the fix?
-```
-
-Better final report format:
-
-```text
-Changed:
-- <file>: <reason>
-
-Verified:
-- <command>: PASS
-
-Not verified:
-- <thing not checked>: <reason>
-
-Risk:
-- <specific remaining risk, or "none found">
-```
-
-Practical team rule:
-
-```text
-Agents should report verifiable facts, not self-assessments.
-```
-
-Replace:
-
-```text
-The implementation is robust.
-```
-
-With:
-
-```text
-The implementation passes:
-- pnpm test session
-- pnpm typecheck
-
-Not checked:
-- browser login flow
-```
-
-This reduces sensitivity because the quality gate moves out of the model’s prose and into observable checks.
+Replace "The implementation is robust" with "Passes: pnpm test session, pnpm typecheck. Not checked: browser login flow." Quality gate moves from prose to observable checks.
 
 ---
 
 ## 7. Use checklists for repeated work
 
-Prompt wording is fragile.
+Prompt wording is fragile; checklists are stable.
 
-Checklists are more stable.
+**Code change:** Before (identify behavior, files, tests, forbidden changes). During (smallest change, no refactors/deps). After (targeted test, typecheck, git diff, report changed files + unverified).
 
-For repeated team tasks, create fixed checklists.
+**Dependency update:** Current version → target version → changelog → breaking changes → lockfile → install → tests → transitive changes.
 
-Example: code change checklist
+**UI change:** Preserve semantics, keyboard, accessible names, loading/error states. Check responsive (if touched), visual diff (if available).
 
-```text
-Before editing:
-- identify requested behaviour
-- identify files likely to change
-- identify tests covering the behaviour
-- identify forbidden changes
-
-During editing:
-- make smallest viable change
-- avoid unrelated refactors
-- avoid dependency changes unless requested
-
-After editing:
-- run targeted test
-- run typecheck if relevant
-- inspect git diff
-- report changed files
-- report unverified areas
-```
-
-Example: dependency update checklist
-
-```text
-- confirm current version
-- confirm target version
-- read official changelog
-- check breaking changes
-- update lockfile
-- run install
-- run tests
-- report changed transitive packages
-```
-
-Example: UI change checklist
-
-```text
-- preserve existing semantics
-- preserve keyboard behaviour
-- preserve accessible names
-- preserve loading/error states
-- check responsive layout if touched
-- check visual diff if available
-```
-
-Practical team rule:
-
-```text
-Do not re-prompt common workflows from scratch.
-Turn them into named checklists.
-```
-
-This makes agent behaviour less dependent on whoever wrote the prompt that day.
+**Team rule:** Turn common workflows into named checklists. Behavior becomes independent of whoever writes the prompt that day.
 
 ---
 
 ## 8. Treat model changes as behaviour changes
 
-Prompt robustness does not automatically transfer across models.
+Robustness doesn't auto-transfer across models. Same prompt may become more verbose, aggressive, literal, speculative, or worse at format/scope (even if reasoning improves).
 
-A prompt that works well on one model may become:
+**Team rule:** Model change = dependency change. Record model, prompt file, commands, failure modes, output format.
 
-```text
-- more verbose
-- more aggressive
-- more literal
-- more speculative
-- worse at following format
-- better at reasoning but worse at restraint
-- better at code but worse at scope control
-```
+When switching models, re-check: obeys "do not change"? Preserves format? Avoids spec edits? Stops when blocked? Reports unverified work honestly?
 
-Practical team rule:
-
-```text
-Changing model is equivalent to changing a dependency.
-```
-
-For important agent workflows, record:
-
-```text
-- model used
-- prompt or task file used
-- commands run
-- known failure modes
-- accepted output format
-```
-
-When switching models, re-check only the critical behaviours:
-
-```text
-- does it obey "do not change"?
-- does it preserve output format?
-- does it avoid speculative edits?
-- does it stop when blocked?
-- does it report unverified work honestly?
-```
-
-Do not assume a stronger model is safer.
-
-Larger or newer models may be more capable, but also more willing to infer, expand, or "helpfully" rewrite.
+**Note:** Stronger models aren't always safer — they're more willing to infer, expand, and helpfully rewrite.
 
 ---
 
 ## 9. Use reviewer agents adversarially
 
-Do not use a second agent to say whether the first agent did a good job in general.
+Give reviewers narrow adversarial tasks, not general approval votes.
 
-Give the reviewer a narrow adversarial task.
+| DON'T | DO |
+|-------|-----|
+| Review this implementation. | Review only for scope creep. Check: files outside scope, public API changes, unrelated formatting, new deps, unrequested behavior. Return: PASS or FAIL with evidence. |
 
-Bad:
+Other modes: security, test, accessibility, backwards compatibility, migration risk, prompt compliance.
 
-```text
-Review this implementation.
-```
-
-Better:
-
-```text
-Review only for scope creep.
-
-Check:
-- files changed outside requested scope
-- public API changes
-- unrelated formatting changes
-- new dependencies
-- behaviour not requested by the task
-
-Return:
-- PASS if no scope creep found
-- FAIL with exact file/line evidence
-```
-
-Other useful reviewer modes:
-
-```text
-- security reviewer
-- test reviewer
-- accessibility reviewer
-- backwards compatibility reviewer
-- migration risk reviewer
-- prompt compliance reviewer
-```
-
-Practical team rule:
-
-```text
-Reviewer agents should check one risk class at a time.
-```
-
-Broad reviews are more sensitive to prompt wording.
-
-Narrow reviews are easier to verify.
+**Team rule:** One risk class per reviewer (narrow = easier to verify, less prompt-sensitive than broad reviews).
 
 ---
 
 ## 10. Design prompts around failure modes
 
-The most useful prompt improvements come from known failures.
+Add direct guards for recurring failures.
 
-For each recurring agent failure, add a direct guard.
+| Failure | Guard |
+|---------|-------|
+| Agent updates snapshots blindly. | Do not update snapshots unless behavior intentionally changes. Explain diff first. |
+| Agent bumps package versions to fix tests. | Do not change dependencies unless explicitly asked. Stop and report if required. |
+| Agent claims browser behavior verified without testing. | Do not claim browser behavior verified without browser test or manual check. List under "Not verified" instead. |
 
-Example failure:
-
-```text
-Agent updates snapshots without checking why.
-```
-
-Prompt guard:
-
-```text
-Do not update snapshots unless the requested behaviour intentionally changes rendered output.
-If a snapshot fails, explain the diff first.
-```
-
-Example failure:
-
-```text
-Agent changes package versions to fix a test.
-```
-
-Prompt guard:
-
-```text
-Do not change dependencies unless the task explicitly asks for it.
-If you think a dependency change is required, stop and report why.
-```
-
-Example failure:
-
-```text
-Agent claims browser behaviour works without opening the browser.
-```
-
-Prompt guard:
-
-```text
-Do not claim browser behaviour was verified unless you ran a browser-based test or manually checked it.
-Otherwise list it under "Not verified".
-```
-
-Practical team rule:
-
-```text
-Every time an agent fails, update the workflow prompt or checklist with a specific guard.
-```
-
-Do not add vague warnings like:
-
-```text
-Be careful.
-Avoid mistakes.
-Think deeply.
-```
-
-Add concrete behavioural constraints.
+**Team rule:** On each failure, add a concrete guard to the prompt/checklist. Don't add vague warnings ("be careful", "think deeply") — add concrete constraints.
 
 ---
 
 # Team defaults for agentic development
 
-Use this as a baseline task prompt.
+**Baseline task prompt template:**
 
-```text
-Goal:
-<single concrete outcome>
+```
+Goal: <single concrete outcome>
 
-Scope:
-Change only what is needed for the goal.
+Scope: Change only what's needed for the goal.
 
 Allowed changes:
 - <files/areas>
 
 Do not change:
-- public APIs unless explicitly requested
-- dependencies unless explicitly requested
-- unrelated formatting
-- unrelated tests
-- generated files unless required
-- snapshots unless the visual/rendered output intentionally changed
+- public APIs, dependencies, unrelated formatting, unrelated tests, generated files, snapshots (unless visual output intentionally changes)
 
-Process:
-1. Inspect before editing.
-2. Identify the smallest viable change.
-3. Make the change.
-4. Run the most relevant verification.
-5. Inspect the diff.
-6. Report only verifiable results.
+Process: 1. Inspect  2. Identify smallest change  3. Make change  4. Run most relevant verification  5. Inspect diff  6. Report verifiable results
 
-Done when:
-- <specific command/check passes>
-- <specific behaviour is proven>
+Done when: <specific command/check passes> or <specific behavior proven>
 
 Final report:
-Changed:
-- <file>: <reason>
-
-Verified:
-- <command>: <PASS/FAIL>
-
-Not verified:
-- <anything not checked>
-
-Risk:
-- <specific risk or "none found">
+Changed: - <file>: <reason>
+Verified: - <command>: <PASS/FAIL>
+Not verified: - <anything>
+Risk: - <specific risk or "none found">
 ```
 
 ---
 
 # Practical rules to adopt
 
-```text
 1. Never rely on one clever prompt for important work.
-
-2. Use stable task shapes:
-   goal, scope, constraints, output, verification.
-
+2. Use stable task shapes: goal, scope, constraints, output, verification.
 3. Put important task definitions in files, not just chat.
-
 4. Add examples wherever judgment is required.
-
 5. Always include "Do not change" constraints.
-
 6. Split large tasks into inspect, plan, implement, verify, review.
-
 7. Ask agents for evidence, not confidence.
-
 8. Treat model changes as dependency changes.
-
 9. Use reviewer agents for narrow risk classes.
-
 10. Turn repeated workflows into reusable checklists or task templates.
-```
 
 ---
 
-# Short version
+# TL;DR
 
-```text
-Prompt robustness in agentic development comes from reducing freedom.
+**Robustness = reducing freedom.**
 
-Use:
-- narrower tasks
-- explicit forbidden changes
-- examples for judgment calls
-- durable task files
-- fixed output formats
-- verification commands
-- adversarial review
-- known-failure guards
+**Use:** narrower tasks, explicit forbidden changes, examples for judgment, durable files, fixed formats, verification commands, adversarial review, known-failure guards.
 
-Avoid:
-- clever wording
-- broad requests
-- vague quality terms
-- chat-only context
-- trusting one successful run
-- asking the model whether it is correct
-```
+**Avoid:** clever wording, broad requests, vague terms, chat-only context, trusting one run, asking if it's correct.
