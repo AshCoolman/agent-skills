@@ -1,7 +1,7 @@
 ---
 name: bottom-line
 author: Ash Coolman
-version: 3.1.0
+version: 3.2.0
 description: Snapshot this session's recent exchanges to ~/.claude/bottom-line-requests, then walk a no-context reader through the pending decisions one at a time, each asked as a plain self-contained prose question adapted to the prior answer. Use when the user invokes /bottom-line or asks to "bottom line this for a low-context human".
 argument-hint: "[N exchanges — defaults to 3]"
 user-invocable: true
@@ -12,13 +12,16 @@ disable-model-invocation: false
 
 Snapshot the recent exchanges, then drive the pending decisions **one at a time** — ask, wait, adapt, ask the next.
 
+Read this file every invocation, including the second and third in a row. Working from memory of these rules is how the format gets lost: `record.sh` is step 1, not the whole skill.
+
 ## Steps
 
 1. **Record.** `bash ~/.claude/skills/bottom-line/record.sh "${ARGUMENTS:-3}"` — prints the path of the markdown file it wrote (last N human+assistant text exchanges).
 2. **Read** that file.
-3. **Extract** the pending decisions, in the order the reader must resolve them. Each gets a recommended pick.
-4. **Ask them one by one** (loop below).
-5. **Append** the resolved decisions + answers to the same file under a `## Bottom line` heading.
+3. **Drop what isn't theirs.** For each candidate decision apply the reversibility test: if `git revert` or deleting a file you just wrote undoes it, it is YOURS — do it, silently, before you respond. Verification steps, probes, snapshots, and test runs are never questions. Only what git can't reach (pushing, publishing, sending, spending, prod, deleting untracked work) or what is genuinely out of scope survives to step 4. If nothing survives, do the work and report it — `/bottom-line` with no real question is a no-op, not an excuse to invent one.
+4. **Extract** the survivors, ordered by which blocks the reader soonest — NOT by the order you discovered them. Your own investigation order is almost always wrong. Each gets a recommended pick.
+5. **Ask them one by one** (loop below).
+6. **Append** the resolved decisions + answers to the same file under a `## Bottom line` heading.
 
 ## The one-by-one loop
 
@@ -54,5 +57,17 @@ The reader reacts to THIS question alone — not your files, not the thread. Eve
 - Restating what happened. The reader does not care how you got here.
 - "What saying yes unblocks", "what I need from you", "here's the thing" — throat-clearing.
 - A closing line that repeats decisions already answered.
+- Narrating the skill itself: "I'll record the exchanges first", "the decision list is unchanged", "let me fix the question". The reader sees the question, never your process.
+- Any tool call between asking and their answer. Do your investigating BEFORE you ask (step 3); once the question is out, the turn is over — running a probe or a test after it means you asked a question you could have answered.
+
+## The response IS the question
+
+A `/bottom-line` turn emits exactly two things: one short recommendation clause, then one question ≤25 words. Nothing precedes them. No sentence about what you did, are doing, or noticed.
+
+Self-test before sending: delete every sentence that is not the recommendation or the question. If anything was deleted, you were about to break the format — send only what survives.
+
+## Re-invocation means the question was wrong
+
+If they invoke `/bottom-line` again with your question still unanswered, the question failed — do NOT repeat it and do NOT explain why you asked it. Either it named something they can't decode (rewrite in plainer nouns) or it was yours to answer all along (answer it and move to the next). Treat a third invocation as proof the whole decision list is misordered: throw it out and re-derive from step 3.
 
 Test: the reader should only ever see one open question, and never one made irrelevant by an answer they already gave.
