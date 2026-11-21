@@ -3,19 +3,19 @@ name: fable-orchestration
 author: per-simmons
 source: https://github.com/per-simmons/fable-orchestration/blob/master/SKILL.md
 version: 1.0.0
-description: How to prompt Claude Fable 5 so it ORCHESTRATES a build correctly and cheaply — Fable as the architect/advisor that plans and delegates while Opus 4.8 does the token-heavy execution. Covers the two wiring patterns (advisor mode + architect-and-delegate), effort-level routing as the cost lever, parallel subagents, verification loops, and the failure modes that silently reroute Fable to Opus or tank its output. Use whenever setting up or prompting a Fable-driven pipeline (e.g. the Damon / agent-harness build), or when someone says "prompt Fable," "Fable orchestration," "advisor mode," "route Fable to Opus," "Fable as the architect," or "make Fable delegate."
+description: How to prompt Claude Fable 5.2 so it ORCHESTRATES a build correctly and cheaply — Fable as the architect/advisor that plans and delegates while Opus 5.5 does the token-heavy execution. Covers the two wiring patterns (advisor mode + architect-and-delegate), effort-level routing as the cost lever, parallel subagents, verification loops, and the failure modes that silently reroute Fable to Opus or tank its output. Use whenever setting up or prompting a Fable-driven pipeline (e.g. the Damon / agent-harness build), or when someone says "prompt Fable," "Fable orchestration," "advisor mode," "route Fable to Opus," "Fable as the architect," or "make Fable delegate."
 ---
 
-# Fable 5 Orchestration
+# Fable 5.2 Orchestration
 
-Fable = architect only (~5–15% of the work: high-level structure + ambiguous judgment). **Opus 4.8 does everything else** — research, execution, verification. No Sonnet.
+Fable = architect only (~5–15% of the work: high-level structure + ambiguous judgment). **Opus 5.5 does everything else** — research, execution, verification. No Sonnet.
 
-The loop: **Opus 4.8 researches → Fable architects → Opus 4.8 executes → Opus 4.8 verifies.** Fable only touches the middle step; you pay its rate only for the thinking that needs it.
+The loop: **Opus 5.5 researches → Fable architects → Opus 5.5 executes → Opus 5.5 verifies.** Fable only touches the middle step; you pay its rate only for the thinking that needs it.
 
 ## Wire it (pick one)
 
-- **Advisor mode** — set active model to **Opus 4.8**, then `/advisor fable`. Opus writes everything; Fable steers when Opus is stuck. One clean session. Simplest to run/film.
-- **Architect + delegate** — Fable writes the plan, then **parallel Opus 4.8 subagents** (or a separate Opus 4.8 session) execute it. Bigger spectacle: a rail of Opus agents building while Fable conducts.
+- **Advisor mode** — set active model to **Opus 5.5**, then `/advisor fable`. Opus writes everything; Fable steers when Opus is stuck. One clean session. Simplest to run/film.
+- **Architect + delegate** — Fable writes the plan, then **parallel Opus 5.5 subagents** (or a separate Opus 5.5 session) execute it. Bigger spectacle: a rail of Opus agents building while Fable conducts.
 
 ## Effort = the cost lever
 
@@ -64,16 +64,56 @@ Store one lesson per file, one-line summary at top. Record corrections and confi
 
 ## Hard don'ts
 
-- **Never tell Fable to show/echo/"explain your reasoning" in the response** — trips the reasoning-extraction classifier and **silently reroutes to Opus 4.8**. Audit system prompts/skills for it. For visibility, read the `thinking` blocks instead.
+- **Never tell Fable to show/echo/"explain your reasoning" in the response** — trips the reasoning-extraction classifier and **silently reroutes to Opus 5.5**. Audit system prompts/skills for it. For visibility, read the `thinking` blocks instead.
 - **Don't over-instruct.** Strip legacy rule-piles; a brief instruction steers Fable better.
 - **Don't block on subagents** — bottlenecks on the slowest, burns context.
 - **Don't leave effort on high for routine work.**
-- **Don't send research/boilerplate to Fable** — that's Opus 4.8 work; hand Fable the results.
+- **Don't send research/boilerplate to Fable** — that's Opus 5.5 work; hand Fable the findings. Findings are not conclusions: see below.
+
+## What the researcher hands over
+
+Fable anchors hard on whatever framing arrives with the facts. A subagent that diagnoses
+before reporting can commit Fable to a wrong branch that it will then architect around —
+so the handoff is findings-first, opinions small and labelled.
+
+**Send: raw findings, with provenance.** Command output, file contents, line references,
+process command lines, timestamps, what a log did *and did not* contain. Anything a second
+agent could re-derive by running the same commands. Cite where each came from — an
+unattributed fact cannot be checked.
+
+**Send: the user's complaint verbatim.** Never a paraphrase of what they probably meant. If
+the symptom is unclear, say it is unclear and ask; a fabricated symptom is the most
+expensive thing you can hand over.
+
+**Send, but demarcate: small opinions.** A researcher who noticed something genuinely
+useful should not have to suppress it. Mark it, keep it to one sentence, and make it
+droppable:
+
+```
+FINDINGS
+  - <fact> (source: <command / file:line>)
+  - <fact> (source: ...)
+  - Looked for X, did not find it.
+
+OPINION (low confidence, discard freely)
+  - <one sentence>
+```
+
+**Don't send: a diagnosis.** "The main scene is wrong", "the binary is stale", "the cause is
+X" — these are the architecture call, which is Fable's job. Narrowing to one cause before
+Fable sees the evidence throws away the alternatives it would have weighed.
+
+**Don't send: absence framed as proof.** "No errors in the log" is a finding; "so the shader
+compiled" is a conclusion, and often wrong.
+
+Rule of thumb: if removing every opinion from the handoff would leave Fable unable to act,
+too little was researched. If removing them changes the answer, too much was concluded.
 
 ## Pre-run checklist
 
-1. Is Fable actually needed for this step, or does Opus 4.8 take it? (~5–15% Fable.)
+1. Is Fable actually needed for this step, or does Opus 5.5 take it? (~5–15% Fable.)
 2. Effort matched to difficulty, not defaulted to high?
 3. Advisor mode or architect+delegate wired?
 4. System prompt free of any "show/explain your reasoning" language?
 5. Delegate + verify + boundaries blocks in place?
+6. Handoff is findings-first, with opinions labelled and droppable?
