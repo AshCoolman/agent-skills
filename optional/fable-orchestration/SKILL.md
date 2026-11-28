@@ -70,6 +70,29 @@ Store one lesson per file, one-line summary at top. Record corrections and confi
 - **Don't leave effort on high for routine work.**
 - **Don't send research/boilerplate to Fable** — that's Opus 5.5 work; hand Fable the findings. Findings are not conclusions: see below.
 
+## Long delegated runs: keep the conductor cold
+
+Every message to the lead re-reads the lead's whole context, so one chatty agent costs more than
+its own work. A 2026-11-22 run burned 30% of a weekly quota overnight and moved zero tasks to Done
+for this reason.
+
+- **Hand authority down at spawn, not on request.** The brief names the AC and the single proof
+  that ticks it. It sets the terminal action ("tick on evidence, write the summary, set Done"),
+  and it gives standing decisions: shared-resource rules, review policy, what needs the user. An
+  agent that must ask the lead for a build slot or a choice turns the lead into a serial bottleneck.
+- **Shared resources go through a file or a command, never the lead.** Use a lock file, a
+  `pgrep` cap or a RULES file that agents read themselves.
+- **Agents send one message: done, or blocked on something only the user can do.** No acks,
+  "noted", progress or idle echoes. The lead replies to none of these; silence is the default.
+- **Proof budget is per AC, not per commit.** Name one decisive proof and run one adversarial
+  review on the final diff, only where security or integrity is touched. No suite sweeps, no
+  mutation tests unless a reviewer asked for them. Note off-path defects in one line and leave them.
+- **Done is mechanical and checked where the user looks.** Confirm the ticks are on the surface
+  the user reads (for example the board's working copy, not only master), and that the cited
+  artifact is in the tree.
+- **Size the team to the tasks, one owner per task.** A pool of agents per sub-slice re-derives
+  context N times.
+
 ## What the researcher hands over
 
 Fable anchors hard on whatever framing arrives with the facts. A subagent that diagnoses
@@ -116,4 +139,5 @@ too little was researched. If removing them changes the answer, too much was con
 3. Advisor mode or architect+delegate wired?
 4. System prompt free of any "show/explain your reasoning" language?
 5. Delegate + verify + boundaries blocks in place?
+5a. Does each brief carry its own terminal action, its standing decisions and the one-message rule, so the lead never relays?
 6. Handoff is findings-first, with opinions labelled and droppable?

@@ -102,6 +102,20 @@ Orchestrated agent teams (Anthropic docs: https://code.claude.com/docs/en/agent-
 - Steer only on blockers or wrong direction; monitor and synthesize as findings arrive. Known failure modes to counter in your prompt: the lead sometimes starts doing the work itself ("wait for your teammates to finish"), or shuts the team down early ("keep going until all tasks are complete"), and teammates sometimes fail to mark tasks complete (nudge or update manually).
 - Known limitations: `/resume` and `/rewind` do not restore in-process teammates; split-pane mode needs tmux or iTerm2 (`it2`).
 
+## Retrieval Precondition
+
+Before spawning anything whose result you need, confirm you can actually read that result back. A spawned agent that finishes and goes idle is not a delivered result.
+
+- **Blocking call, blocking result.** If you need the output to continue, pass `run_in_background: false`. The report then lands in the tool result. Background agents deliver via a notification that carries no content — you get "finished", not the work.
+- **Check the retrieval tool exists first.** Background delivery needs `TaskOutput` (fetch a finished agent's report) or `SendMessage` (talk to a running one). Both are deferred: run `ToolSearch("select:TaskOutput,SendMessage")` before relying on them. If neither loads, background spawning is a dead end in that session — the agent burns tokens and the report is unrecoverable.
+- **`name` without `SendMessage` is decoration.** Naming an agent buys nothing unless a tool exists to address it.
+- **Never reconstruct an unreachable report.** If a result cannot be retrieved, say so and re-run synchronously. Writing what the agent "would have found" is fabrication.
+- **A teammate needs `SendMessage` in its tools allowlist, or it cannot deliver anything.** Teammate plain-text output is invisible to everyone; `SendMessage` is the only channel. A subagent definition with a restricted `tools:` line (e.g. `opus-reviewer` ships `Read, Glob, Grep, Bash`) will do the work, go idle, and silently discard it. `run_in_background: false` does not rescue this — the channel is missing, not the mode. Check the definition's `tools:` before spawning it as a teammate; if `SendMessage` is absent, either spawn `general-purpose` and put the role framing in the prompt, or run it as a plain subagent instead of a teammate.
+
+Applies equally to `subagent`, `batch`, and `team`: the mailbox is what makes a team a team, so a session without `SendMessage` cannot run one — fall back to synchronous `subagent` calls and say why.
+
+**Skills that assume a round-trip.** Some skills (e.g. `challenge`) require messaging the *same* agent a second time. Without `SendMessage` that loop cannot close. Run the reachable part — one synchronous pass, adjudicated inline — and state plainly that the confirmation round was skipped. Do not narrate a round-trip that never happened.
+
 ## Optional Architect
 
 Do not spawn an architect for obvious `solo`, `subagent`, or `batch`.

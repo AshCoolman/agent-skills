@@ -48,6 +48,7 @@ The reader reacts to THIS question alone — not your files, not the thread. Eve
 
 - The question itself ≤ 25 words, but never sacrifice a plain noun to hit the count — clarity wins over brevity. If you must choose, ask the longer self-contained question.
 - One short clause for the recommended pick. No rationale unless it changes the answer.
+- Short and complete are not a tradeoff to split — the target is everything they need and nothing they don't, in two or three sentences. Cut what they already know and what they'd never act on; keep every fact the choice turns on. Length is the symptom, not the dial.
 - No preamble — no "here's the first decision", no recap of how we got here. Just the recommendation clause + the question.
 - If you fall back to `AskUserQuestion`: recommended option first with " (Recommended)"; labels ≤ 6 words; descriptions ≤ 25 words and written in plain language, not filenames.
 
