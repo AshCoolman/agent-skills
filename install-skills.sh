@@ -1,39 +1,65 @@
 #!/usr/bin/env bash
-# install-skills.sh — install/update the skills in ./global into ~/.claude/skills
-# as symlinks, install-if-needed style.
+# install-skills.sh — install/update skills into Claude Code and Codex skill
+# directories as symlinks, install-if-needed style.
 #
-# For each skill under ./global/<name>/SKILL.md it compares the source `version:`
-# (frontmatter) against whatever is currently at ~/.claude/skills/<name>:
+# For each selected skill it compares the source `version:`
+# (frontmatter) against whatever is currently at each destination's <name>:
 #   - absent            -> symlink it in            (INSTALL)
 #   - symlink, older    -> relink to ./global       (UPDATE)
 #   - real dir, older   -> back up, then symlink     (REPLACE, backup kept)
 #   - up to date        -> leave alone               (OK)
-# Only skills present in ./global are touched; the other ~/.claude/skills entries
-# are never read or modified.
+# Only selected skills are touched; other destination entries are never read or
+# modified.
 #
 # Usage:
-#   ./install-skills.sh [--dry-run] [--force]
+#   ./install-skills.sh [--claude] [--codex] [--optional] [--dry-run] [--force]
+#     (with no target flag, installs to both Claude Code and Codex)
+#     --claude    install only to ~/.claude/skills (or $CLAUDE_SKILLS_DIR)
+#     --codex     install only to ~/.codex/skills (or $CODEX_SKILLS_DIR)
+#     --optional  include skills in ./optional (not installed by default)
 #     --dry-run   print what would happen, change nothing
 #     --force     reinstall even when versions match (re-points to ./global)
 set -euo pipefail
 
 DRY_RUN=0
 FORCE=0
+INSTALL_CLAUDE=0
+INSTALL_CODEX=0
+INSTALL_OPTIONAL=0
 for arg in "$@"; do
   case "$arg" in
+    --claude)  INSTALL_CLAUDE=1 ;;
+    --codex)   INSTALL_CODEX=1 ;;
+    --optional) INSTALL_OPTIONAL=1 ;;
     --dry-run) DRY_RUN=1 ;;
     --force)   FORCE=1 ;;
-    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0"; exit 0 ;;
     *) printf 'unknown flag: %s\n' "$arg" >&2; exit 2 ;;
   esac
 done
 
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-SOURCE_DIR="$SCRIPT_DIR/global"
-DEST_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
-BACKUP_DIR="$DEST_DIR/.backups"
+# Installing everywhere is the default. Specifying either target makes the
+# selection explicit, so `--claude --codex` remains available to scripts.
+if [ "$INSTALL_CLAUDE" = 0 ] && [ "$INSTALL_CODEX" = 0 ]; then
+  INSTALL_CLAUDE=1
+  INSTALL_CODEX=1
+fi
 
-[ -d "$SOURCE_DIR" ] || { printf 'no source dir: %s\n' "$SOURCE_DIR" >&2; exit 1; }
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+GLOBAL_SOURCE_DIR="$SCRIPT_DIR/global"
+OPTIONAL_SOURCE_DIR="$SCRIPT_DIR/optional"
+SOURCE_DIRS=("$GLOBAL_SOURCE_DIR")
+if [ "$INSTALL_OPTIONAL" = 1 ]; then
+  SOURCE_DIRS+=("$OPTIONAL_SOURCE_DIR")
+fi
+CLAUDE_DEST_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
+CODEX_DEST_DIR="${CODEX_SKILLS_DIR:-$HOME/.codex/skills}"
+CODEX_PATH_REGISTRY="${CODEX_HOME:-$HOME/.codex}/agent-skills-paths"
+
+[ -d "$GLOBAL_SOURCE_DIR" ] || { printf 'no source dir: %s\n' "$GLOBAL_SOURCE_DIR" >&2; exit 1; }
+[ "$INSTALL_OPTIONAL" != 1 ] || [ -d "$OPTIONAL_SOURCE_DIR" ] || {
+  printf 'no optional source dir: %s\n' "$OPTIONAL_SOURCE_DIR" >&2; exit 1;
+}
 
 # --- skill-candidacy hook binary (challenge skill) --------------------------
 # The challenge skill ships a UserPromptSubmit hook compiled to a standalone
@@ -178,8 +204,8 @@ EOF
 # `|| true` keeps a no-match grep from tripping set -e/pipefail.
 get_ver() {
   [ -f "$1" ] || { printf ''; return 0; }
-  grep -m1 -E '^version:' "$1" 2>/dev/null \
-    | sed -E 's/^version:[[:space:]]*//; s/["'"'"']//g' \
+  grep -m1 -E '^[[:space:]]*version:' "$1" 2>/dev/null \
+    | sed -E 's/^[[:space:]]*version:[[:space:]]*//; s/["'"'"']//g' \
     | tr -d '[:space:]' || true
 }
 
@@ -189,66 +215,190 @@ ver_gt() {
 }
 
 run() {
-  if [ "$DRY_RUN" = 1 ]; then printf '   [dry-run] %s\n' "$*"; else eval "$*"; fi
+  if [ "$DRY_RUN" = 1 ]; then
+    printf '   [dry-run]'
+    printf ' %q' "$@"
+    printf '\n'
+  else
+    "$@"
+  fi
 }
 
-mkdir -p "$DEST_DIR"
-stamp="$(date +%Y%m%d-%H%M%S)"
-n_install=0 n_update=0 n_replace=0 n_ok=0
+# Track only links created or confirmed by this installer. A registry is needed
+# because an arbitrary user link can have the same directory shape as a former
+# checkout of this repository.
+managed_link_registry() {
+  printf '%s/.agent-skills-managed\n' "$1"
+}
 
-printf 'source: %s\n' "$SOURCE_DIR"
-printf 'dest:   %s%s\n\n' "$DEST_DIR" "$([ "$DRY_RUN" = 1 ] && echo '   (DRY RUN)')"
+record_managed_skill_link() {
+  local dest_dir="$1" skill_name="$2" link_target="$3" registry registry_tmp
+  [ "$DRY_RUN" != 1 ] || return 0
 
-for src in "$SOURCE_DIR"/*/; do
-  name="$(basename "$src")"
-  src_skill="$src/SKILL.md"
-  [ -f "$src_skill" ] || { printf '%-28s skip (no SKILL.md)\n' "$name"; continue; }
-
-  src_ver="$(get_ver "$src_skill")"; src_ver="${src_ver:-0.0.0}"
-  target="$DEST_DIR/$name"
-  link_to="$SOURCE_DIR/$name"   # absolute symlink target
-
-  # Already a symlink to our source: only act on version bump (or --force).
-  if [ -L "$target" ]; then
-    cur="$(readlink "$target")"
-    cur_ver="$(get_ver "$target/SKILL.md")"; cur_ver="${cur_ver:-0.0.0}"
-    if [ "$cur" = "$link_to" ] && [ "$FORCE" != 1 ] && ! ver_gt "$src_ver" "$cur_ver"; then
-      printf '%-28s ok       (v%s, linked)\n' "$name" "$src_ver"; n_ok=$((n_ok+1)); continue
-    fi
-    printf '%-28s UPDATE   v%s -> v%s\n' "$name" "$cur_ver" "$src_ver"
-    run "rm \"$target\""
-    run "ln -s \"$link_to\" \"$target\""
-    n_update=$((n_update+1)); continue
+  registry="$(managed_link_registry "$dest_dir")"
+  registry_tmp="$(mktemp "$dest_dir/.agent-skills-managed.XXXXXX")"
+  if [ -f "$registry" ]; then
+    awk -F= -v key="$skill_name" '$1 != key' "$registry" >"$registry_tmp"
   fi
+  printf '%s=%s\n' "$skill_name" "$link_target" >>"$registry_tmp"
+  mv "$registry_tmp" "$registry"
+}
 
-  # Real directory in place: compare versions, back up, then symlink.
-  if [ -d "$target" ]; then
-    cur_ver="$(get_ver "$target/SKILL.md")"; cur_ver="${cur_ver:-}"
-    if [ "$FORCE" != 1 ] && [ -n "$cur_ver" ] && ! ver_gt "$src_ver" "$cur_ver"; then
-      printf '%-28s ok       (installed v%s >= source v%s, dir left as-is)\n' "$name" "$cur_ver" "$src_ver"
-      n_ok=$((n_ok+1)); continue
-    fi
-    printf '%-28s REPLACE  dir(v%s) -> symlink v%s  [backup: .backups/%s-%s]\n' \
-      "$name" "${cur_ver:-none}" "$src_ver" "$name" "$stamp"
-    run "mkdir -p \"$BACKUP_DIR\""
-    run "mv \"$target\" \"$BACKUP_DIR/$name-$stamp\""
-    run "ln -s \"$link_to\" \"$target\""
-    n_replace=$((n_replace+1)); continue
+is_recorded_managed_skill_link() {
+  local dest_dir="$1" skill_name="$2" link_target="$3" registry
+  registry="$(managed_link_registry "$dest_dir")"
+  [ -f "$registry" ] || return 1
+  awk -F= -v key="$skill_name" -v target="$link_target" \
+    '$1 == key && substr($0, index($0, "=") + 1) == target { found = 1 } END { exit !found }' \
+    "$registry"
+}
+
+forget_managed_skill_link() {
+  local dest_dir="$1" skill_name="$2" registry registry_tmp
+  [ "$DRY_RUN" != 1 ] || return 0
+
+  registry="$(managed_link_registry "$dest_dir")"
+  [ -f "$registry" ] || return 0
+  registry_tmp="$(mktemp "$dest_dir/.agent-skills-managed.XXXXXX")"
+  awk -F= -v key="$skill_name" '$1 != key' "$registry" >"$registry_tmp"
+  mv "$registry_tmp" "$registry"
+}
+
+# Some Codex skills need to invoke bundled helpers after installation. Record
+# their destination so a one-shot CODEX_SKILLS_DIR override remains durable.
+record_codex_skill_path() {
+  local skill_name="$1" skill_path="$2" registry_dir registry_tmp
+  [ "$DRY_RUN" != 1 ] || return 0
+
+  registry_dir="$(dirname "$CODEX_PATH_REGISTRY")"
+  mkdir -p "$registry_dir"
+  registry_tmp="$(mktemp "$registry_dir/agent-skills-paths.XXXXXX")"
+  if [ -f "$CODEX_PATH_REGISTRY" ]; then
+    awk -F= -v key="$skill_name" '$1 != key' "$CODEX_PATH_REGISTRY" >"$registry_tmp"
   fi
+  printf '%s=%s\n' "$skill_name" "$skill_path" >>"$registry_tmp"
+  mv "$registry_tmp" "$CODEX_PATH_REGISTRY"
+}
 
-  # Nothing there: clean install.
-  printf '%-28s INSTALL  v%s\n' "$name" "$src_ver"
-  run "ln -s \"$link_to\" \"$target\""
-  n_install=$((n_install+1))
-done
+install_destination() {
+  local label="$1" dest_dir="$2" platform="$3" backup_dir stamp
+  local n_install=0 n_update=0 n_replace=0 n_remove=0 n_ok=0
+  local source_dir src selected_src name src_skill src_ver target link_to cur cur_ver
 
-printf '\nsummary: %d installed, %d updated, %d replaced, %d up-to-date%s\n' \
-  "$n_install" "$n_update" "$n_replace" "$n_ok" \
-  "$([ "$DRY_RUN" = 1 ] && echo '  (nothing changed — dry run)')"
+  if [ "$DRY_RUN" != 1 ]; then
+    mkdir -p "$dest_dir"
+  fi
+  backup_dir="$dest_dir/.backups"
+  stamp="$(date +%Y%m%d-%H%M%S)"
+
+  printf 'target: %s\n' "$label"
+  printf 'dest:   %s%s\n\n' "$dest_dir" "$([ "$DRY_RUN" = 1 ] && echo '   (DRY RUN)')"
+
+  for source_dir in "${SOURCE_DIRS[@]}"; do
+    for src in "$source_dir"/*/; do
+    src="${src%/}"
+    name="$(basename "$src")"
+    if [ -f "$src/$platform.disabled" ]; then
+      target="$dest_dir/$name"
+      if [ -L "$target" ]; then
+        cur="$(readlink "$target")"
+        if [ "$cur" = "$src" ] || [ "$cur" = "$src/claude" ] || [ "$cur" = "$src/codex" ] || \
+           is_recorded_managed_skill_link "$dest_dir" "$name" "$cur"; then
+          printf '%-28s REMOVE   (%s unsupported; managed link)\n' "$name" "$label"
+          run rm "$target"
+          forget_managed_skill_link "$dest_dir" "$name"
+          n_remove=$((n_remove+1))
+        else
+          printf '%-28s skip (%s unsupported; existing link left alone)\n' "$name" "$label"
+        fi
+      elif [ -d "$target" ]; then
+        printf '%-28s skip (%s unsupported; existing dir left alone)\n' "$name" "$label"
+      else
+        printf '%-28s skip (%s unsupported)\n' "$name" "$label"
+      fi
+      continue
+    fi
+    selected_src="$src"
+    # A platform override is a complete installable skill directory at
+    # <source>/<name>/<platform>/. A <platform>.disabled marker skips the skill.
+    # Shared skills continue to use global/<name>/.
+    if [ -f "$src/$platform/SKILL.md" ]; then
+      selected_src="$src/$platform"
+    fi
+    src_skill="$selected_src/SKILL.md"
+    [ -f "$src_skill" ] || { printf '%-28s skip (no SKILL.md)\n' "$name"; continue; }
+
+    src_ver="$(get_ver "$src_skill")"; src_ver="${src_ver:-0.0.0}"
+    target="$dest_dir/$name"
+    link_to="$selected_src"       # absolute symlink target
+
+    # Already a symlink to our source: only act on version bump (or --force).
+    if [ -L "$target" ]; then
+      cur="$(readlink "$target")"
+      cur_ver="$(get_ver "$target/SKILL.md")"; cur_ver="${cur_ver:-0.0.0}"
+      if [ "$cur" = "$link_to" ] && [ "$FORCE" != 1 ] && ! ver_gt "$src_ver" "$cur_ver"; then
+        printf '%-28s ok       (v%s, linked)\n' "$name" "$src_ver"
+        record_managed_skill_link "$dest_dir" "$name" "$link_to"
+        if [ "$platform" = "codex" ] && [ "$name" = "migrate-to-pnpm" ]; then
+          record_codex_skill_path "$name" "$target"
+        fi
+        n_ok=$((n_ok+1)); continue
+      fi
+      printf '%-28s UPDATE   v%s -> v%s\n' "$name" "$cur_ver" "$src_ver"
+      run rm "$target"
+      run ln -s "$link_to" "$target"
+      record_managed_skill_link "$dest_dir" "$name" "$link_to"
+      if [ "$platform" = "codex" ] && [ "$name" = "migrate-to-pnpm" ]; then
+        record_codex_skill_path "$name" "$target"
+      fi
+      n_update=$((n_update+1)); continue
+    fi
+
+    # Real directory in place: compare versions, back up, then symlink.
+    if [ -d "$target" ]; then
+      cur_ver="$(get_ver "$target/SKILL.md")"; cur_ver="${cur_ver:-}"
+      if [ "$FORCE" != 1 ] && [ -n "$cur_ver" ] && ! ver_gt "$src_ver" "$cur_ver"; then
+        printf '%-28s ok       (installed v%s >= source v%s, dir left as-is)\n' "$name" "$cur_ver" "$src_ver"
+        if [ "$platform" = "codex" ] && [ "$name" = "migrate-to-pnpm" ]; then
+          record_codex_skill_path "$name" "$target"
+        fi
+        n_ok=$((n_ok+1)); continue
+      fi
+      printf '%-28s REPLACE  dir(v%s) -> symlink v%s  [backup: .backups/%s-%s]\n' \
+        "$name" "${cur_ver:-none}" "$src_ver" "$name" "$stamp"
+      run mkdir -p "$backup_dir"
+      run mv "$target" "$backup_dir/$name-$stamp"
+      run ln -s "$link_to" "$target"
+      record_managed_skill_link "$dest_dir" "$name" "$link_to"
+      if [ "$platform" = "codex" ] && [ "$name" = "migrate-to-pnpm" ]; then
+        record_codex_skill_path "$name" "$target"
+      fi
+      n_replace=$((n_replace+1)); continue
+    fi
+
+    # Nothing there: clean install.
+    printf '%-28s INSTALL  v%s\n' "$name" "$src_ver"
+    run ln -s "$link_to" "$target"
+    record_managed_skill_link "$dest_dir" "$name" "$link_to"
+    if [ "$platform" = "codex" ] && [ "$name" = "migrate-to-pnpm" ]; then
+      record_codex_skill_path "$name" "$target"
+    fi
+    n_install=$((n_install+1))
+    done
+  done
+
+  printf '\nsummary (%s): %d installed, %d updated, %d replaced, %d removed, %d up-to-date%s\n\n' \
+    "$label" "$n_install" "$n_update" "$n_replace" "$n_remove" "$n_ok" \
+    "$([ "$DRY_RUN" = 1 ] && echo '  (nothing changed — dry run)')"
+}
+
+printf 'sources: %s\n\n' "${SOURCE_DIRS[*]}"
+[ "$INSTALL_CLAUDE" = 1 ] && install_destination "Claude Code" "$CLAUDE_DEST_DIR" "claude"
+[ "$INSTALL_CODEX" = 1 ] && install_destination "Codex" "$CODEX_DEST_DIR" "codex"
 
 # Ensure the challenge skill's hook binary exists (build/download/skip). Never
 # touches anything in dry-run.
-if [ "$DRY_RUN" != 1 ]; then
+if [ "$DRY_RUN" != 1 ] && [ "$INSTALL_CLAUDE" = 1 ]; then
   printf '\n'
   ensure_hook_binary || true
 fi
