@@ -53,6 +53,7 @@ if [ "$INSTALL_OPTIONAL" = 1 ]; then
   SOURCE_DIRS+=("$OPTIONAL_SOURCE_DIR")
 fi
 CLAUDE_DEST_DIR="${CLAUDE_SKILLS_DIR:-$HOME/.claude/skills}"
+CLAUDE_SETTINGS_FILE="${CLAUDE_SETTINGS_FILE:-$HOME/.claude/settings.json}"
 CODEX_DEST_DIR="${CODEX_SKILLS_DIR:-$HOME/.codex/skills}"
 CODEX_PATH_REGISTRY="${CODEX_HOME:-$HOME/.codex}/agent-skills-paths"
 
@@ -198,6 +199,49 @@ EOF
     2) compile_with_downloaded_bun ;;
     *) echo "skipped hook install." >&2; return 1 ;;
   esac
+}
+
+# Register the hook as a UserPromptSubmit hook in Claude Code's settings.json.
+# Idempotent: any existing entry whose command mentions skill-candidacy counts
+# as registered. Other settings are preserved; a backup is kept on write.
+register_hook() {
+  local settings="$CLAUDE_SETTINGS_FILE"
+  # Point at the installed skill link (stable across checkouts), not the repo.
+  local cmd="$CLAUDE_DEST_DIR/challenge/hooks/skill-candidacy"
+  [ "$CLAUDE_DEST_DIR" = "$HOME/.claude/skills" ] && cmd='$HOME/.claude/skills/challenge/hooks/skill-candidacy'
+
+  if ! command -v jq >/dev/null 2>&1; then
+    echo "jq not found; register the hook manually in $settings:" >&2
+    echo "  hooks.UserPromptSubmit[].hooks[] = {\"type\":\"command\",\"command\":\"$cmd\"}" >&2
+    return 1
+  fi
+
+  [ -f "$settings" ] || { mkdir -p "$(dirname "$settings")"; printf '{}\n' > "$settings"; }
+  if ! jq empty "$settings" 2>/dev/null; then
+    echo "$settings is not valid JSON; not registering hook." >&2
+    return 1
+  fi
+
+  if jq -e '[.hooks.UserPromptSubmit[]?.hooks[]?.command // empty]
+            | any(test("skill-candidacy"))' "$settings" >/dev/null; then
+    echo "hook registered: $settings"
+    return 0
+  fi
+
+  local tmp
+  tmp="$(mktemp "$settings.XXXXXX")"
+  if jq --arg cmd "$cmd" \
+      '.hooks.UserPromptSubmit = ((.hooks.UserPromptSubmit // [])
+         + [{"hooks": [{"type": "command", "command": $cmd}]}])' \
+      "$settings" > "$tmp"; then
+    cp "$settings" "$settings.bak"
+    mv "$tmp" "$settings"
+    echo "registered UserPromptSubmit hook in $settings (backup: $settings.bak)"
+  else
+    rm -f "$tmp"
+    echo "failed to update $settings; hook not registered." >&2
+    return 1
+  fi
 }
 
 # version: from a SKILL.md frontmatter; empty string if the file or key is absent.
@@ -396,9 +440,13 @@ printf 'sources: %s\n\n' "${SOURCE_DIRS[*]}"
 [ "$INSTALL_CLAUDE" = 1 ] && install_destination "Claude Code" "$CLAUDE_DEST_DIR" "claude"
 [ "$INSTALL_CODEX" = 1 ] && install_destination "Codex" "$CODEX_DEST_DIR" "codex"
 
-# Ensure the challenge skill's hook binary exists (build/download/skip). Never
-# touches anything in dry-run.
+# Ensure the challenge skill's hook binary exists (build/download/skip), then
+# register it in Claude Code's settings. Never touches anything in dry-run.
 if [ "$DRY_RUN" != 1 ] && [ "$INSTALL_CLAUDE" = 1 ]; then
   printf '\n'
-  ensure_hook_binary || true
+  if ensure_hook_binary; then
+    register_hook || true
+  fi
+elif [ "$DRY_RUN" = 1 ] && [ "$INSTALL_CLAUDE" = 1 ]; then
+  printf '\n   [dry-run] would ensure hook binary and register it in %s\n' "$CLAUDE_SETTINGS_FILE"
 fi

@@ -13,3 +13,6 @@ commit-plan.gitignored/
 # Compiled skill-candidacy hook binaries (platform-specific, built locally or in CI)
 global/challenge/hooks/skill-candidacy
 global/challenge/hooks/dist/
+
+# bun --compile temp files (left behind when a build is interrupted)
+*.bun-build
