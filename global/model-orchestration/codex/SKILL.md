@@ -12,9 +12,10 @@ available model catalog changes. Only choose a configured model identifier.
 
 | Tier | Current Codex mapping | Best fit |
 |---|---|---|
-| frontier | `gpt-5.6-sol` | Ambiguous architecture, deep debugging, security-critical reasoning, or cross-system integration |
-| balanced | `gpt-5.6-terra` | Normal implementation, code review, focused research, and test repair |
-| fast | `gpt-5.6-luna` | Inventory, repetitive extraction, mechanical edits, and narrow independent checks |
+| frontier | astra | High impact, Overall approach, ambiguous architecture, deep debugging, alignment |
+| strong | sol | Software design, debugging, security-critical reasoning, or cross-system integration |
+| balanced | terra | Complex implementation, code review, focused research, and test repair |
+| fast | luna | Normal implementation, Inventory, repetitive extraction, mechanical edits, and narrow independent checks |
 
 Start with the cheapest tier that can make the decision reliably. Escalate one
 bounded subtask when evidence shows the lower tier is stuck; do not rerun the

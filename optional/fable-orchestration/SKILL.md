@@ -1,143 +1,55 @@
 ---
 name: fable-orchestration
-author: per-simmons
-source: https://github.com/per-simmons/fable-orchestration/blob/master/SKILL.md
-version: 1.0.0
-description: How to prompt Claude Fable 5.2 so it ORCHESTRATES a build correctly and cheaply — Fable as the architect/advisor that plans and delegates while Opus 5.5 does the token-heavy execution. Covers the two wiring patterns (advisor mode + architect-and-delegate), effort-level routing as the cost lever, parallel subagents, verification loops, and the failure modes that silently reroute Fable to Opus or tank its output. Use whenever setting up or prompting a Fable-driven pipeline (e.g. the Damon / agent-harness build), or when someone says "prompt Fable," "Fable orchestration," "advisor mode," "route Fable to Opus," "Fable as the architect," or "make Fable delegate."
+description: Use when spawning or supervising agents, teammates or
+  subagents — pick each one's model by the work it does, not by default.
 ---
 
-# Fable 5.2 Orchestration
+# Orchestration
 
-Fable = architect only (~5–15% of the work: high-level structure + ambiguous judgment). **Opus 5.5 does everything else** — research, execution, verification. No Sonnet.
+Use the least expensive model and effort level capable of reliably
+completing each task. Escalate according to complexity and uncertainty.
 
-The loop: **Opus 5.5 researches → Fable architects → Opus 5.5 executes → Opus 5.5 verifies.** Fable only touches the middle step; you pay its rate only for the thinking that needs it.
+## Model routing
 
-## Wire it (pick one)
+| Model | Responsibility |
+|---|---|
+| Haiku | Mechanical work, searches, extraction, simple edits, complex assessments |
+| Sonnet | General investigation, implementation and testing, regular assessments |
+| Opus | Planning, design, debugging and complex implementation |
+| Fable | Complex architecture, planning, debugging and ambiguous decisions |
 
-- **Advisor mode** — set active model to **Opus 5.5**, then `/advisor fable`. Opus writes everything; Fable steers when Opus is stuck. One clean session. Simplest to run/film.
-- **Architect + delegate** — Fable writes the plan, then **parallel Opus 5.5 subagents** (or a separate Opus 5.5 session) execute it. Bigger spectacle: a rail of Opus agents building while Fable conducts.
+Prefer delegation over performing work that a cheaper model can
+complete reliably. Keep expensive models focused on high-value decisions.
 
-## Effort = the cost lever
+## Delegation
 
-`/effort low|medium|high|xhigh|max`. Default `high`; `medium`/`low` for routine work (Fable low often beats prior models at max, for a fraction of the cost). Drop effort for anything not genuinely hard.
+- Parallelise independent tasks where beneficial.
+- Provide objectives, relevant context, constraints and acceptance criteria.
+- Assign clear ownership and sufficient authority to complete each task.
+- Minimise redundant investigation and inter-agent communication.
+- Return concise findings with provenance, separating evidence from hypotheses.
 
-## Paste-in prompt kit
+## Execution
 
-Drop into the Fable setup's system prompt / CLAUDE.md / skills. Short instructions steer better than rule-piles — state each behavior once.
+- Act when sufficient information exists.
+- Make the smallest change that satisfies the requirements.
+- Avoid unrequested features, refactoring and abstractions.
+- Work autonomously within the authorised scope.
+- Escalate consequential uncertainty, risk and genuine blockers.
 
-**Act, don't overplan:**
-```
-When you have enough information to act, act. Don't re-derive established facts, re-litigate a settled decision, or narrate options you won't pursue. If weighing a choice, give a recommendation, not a survey.
-```
-**No unrequested tidying/refactor:**
-```
-Don't add features, refactor, or introduce abstractions beyond what the task requires. Do the simplest thing that works. Only validate at system boundaries; don't handle scenarios that can't happen.
-```
-**Delegate to subagents:**
-```
-Delegate independent subtasks to subagents and keep working while they run. Prefer async over blocking until each returns. Intervene only if a subagent goes off track or lacks context.
-```
-**Ground progress claims:**
-```
-Before reporting progress, audit each claim against a tool result from this session. Only report work you can point to evidence for; if unverified, say so. If tests fail, say so with the output.
-```
-**State the boundaries:**
-```
-When the user is describing a problem or asking a question rather than requesting a change, the deliverable is your assessment — report and stop; don't fix until asked. Before a state-changing command, check the evidence supports that specific action.
-```
-**Verify with fresh eyes:**
-```
-Every [interval], verify your work with a fresh subagent against the specification.
-```
-**Give the why:**
-```
-I'm working on [larger task] for [who it's for]. They need [what the output enables]. With that in mind: [request].
-```
-**Autonomous run:**
-```
-You're operating autonomously; the user can't answer mid-task, so don't ask "Want me to…?". For reversible actions that follow from the request, proceed. Before ending your turn, if your last paragraph is a plan, a question, or a promise ("I'll…"), do that work now. End only when done or blocked on user-only input.
-```
-**Memory:**
-```
-Store one lesson per file, one-line summary at top. Record corrections and confirmed approaches and why they mattered. Don't duplicate what the repo records; update rather than duplicate; delete notes that turn out wrong.
-```
+## Verification
 
-## Hard don'ts
+- Verify against observable acceptance criteria.
+- Use targeted checks and proportionate independent review.
+- Investigate failures rather than repeating unsuccessful approaches.
+- Report completion only when supported by evidence.
+- Explicitly identify incomplete or unverified work.
 
-- **Never tell Fable to show/echo/"explain your reasoning" in the response** — trips the reasoning-extraction classifier and **silently reroutes to Opus 5.5**. Audit system prompts/skills for it. For visibility, read the `thinking` blocks instead.
-- **Don't over-instruct.** Strip legacy rule-piles; a brief instruction steers Fable better.
-- **Don't block on subagents** — bottlenecks on the slowest, burns context.
-- **Don't leave effort on high for routine work.**
-- **Don't send research/boilerplate to Fable** — that's Opus 5.5 work; hand Fable the findings. Findings are not conclusions: see below.
+## Gotchas
 
-## Long delegated runs: keep the conductor cold
-
-Every message to the lead re-reads the lead's whole context, so one chatty agent costs more than
-its own work. A 2026-11-22 run burned 30% of a weekly quota overnight and moved zero tasks to Done
-for this reason.
-
-- **Hand authority down at spawn, not on request.** The brief names the AC and the single proof
-  that ticks it. It sets the terminal action ("tick on evidence, write the summary, set Done"),
-  and it gives standing decisions: shared-resource rules, review policy, what needs the user. An
-  agent that must ask the lead for a build slot or a choice turns the lead into a serial bottleneck.
-- **Shared resources go through a file or a command, never the lead.** Use a lock file, a
-  `pgrep` cap or a RULES file that agents read themselves.
-- **Agents send one message: done, or blocked on something only the user can do.** No acks,
-  "noted", progress or idle echoes. The lead replies to none of these; silence is the default.
-- **Proof budget is per AC, not per commit.** Name one decisive proof and run one adversarial
-  review on the final diff, only where security or integrity is touched. No suite sweeps, no
-  mutation tests unless a reviewer asked for them. Note off-path defects in one line and leave them.
-- **Done is mechanical and checked where the user looks.** Confirm the ticks are on the surface
-  the user reads (for example the board's working copy, not only master), and that the cited
-  artifact is in the tree.
-- **Size the team to the tasks, one owner per task.** A pool of agents per sub-slice re-derives
-  context N times.
-
-## What the researcher hands over
-
-Fable anchors hard on whatever framing arrives with the facts. A subagent that diagnoses
-before reporting can commit Fable to a wrong branch that it will then architect around —
-so the handoff is findings-first, opinions small and labelled.
-
-**Send: raw findings, with provenance.** Command output, file contents, line references,
-process command lines, timestamps, what a log did *and did not* contain. Anything a second
-agent could re-derive by running the same commands. Cite where each came from — an
-unattributed fact cannot be checked.
-
-**Send: the user's complaint verbatim.** Never a paraphrase of what they probably meant. If
-the symptom is unclear, say it is unclear and ask; a fabricated symptom is the most
-expensive thing you can hand over.
-
-**Send, but demarcate: small opinions.** A researcher who noticed something genuinely
-useful should not have to suppress it. Mark it, keep it to one sentence, and make it
-droppable:
-
-```
-FINDINGS
-  - <fact> (source: <command / file:line>)
-  - <fact> (source: ...)
-  - Looked for X, did not find it.
-
-OPINION (low confidence, discard freely)
-  - <one sentence>
-```
-
-**Don't send: a diagnosis.** "The main scene is wrong", "the binary is stale", "the cause is
-X" — these are the architecture call, which is Fable's job. Narrowing to one cause before
-Fable sees the evidence throws away the alternatives it would have weighed.
-
-**Don't send: absence framed as proof.** "No errors in the log" is a finding; "so the shader
-compiled" is a conclusion, and often wrong.
-
-Rule of thumb: if removing every opinion from the handoff would leave Fable unable to act,
-too little was researched. If removing them changes the answer, too much was concluded.
-
-## Pre-run checklist
-
-1. Is Fable actually needed for this step, or does Opus 5.5 take it? (~5–15% Fable.)
-2. Effort matched to difficulty, not defaulted to high?
-3. Advisor mode or architect+delegate wired?
-4. System prompt free of any "show/explain your reasoning" language?
-5. Delegate + verify + boundaries blocks in place?
-5a. Does each brief carry its own terminal action, its standing decisions and the one-message rule, so the lead never relays?
-6. Handoff is findings-first, with opinions labelled and droppable?
+- An agent spawned without `model` inherits yours. Set `model` on every
+  spawn; an unset field is how a whole team silently runs on Opus.
+- Route the agent by its dominant work. A long-running worker doing mostly
+  implementation and testing is Sonnet; it escalates hard debugging upward.
+- "It has built up context" never justifies the pricier model. Have it write
+  a handoff file and replace it.
