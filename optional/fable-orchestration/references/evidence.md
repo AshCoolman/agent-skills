@@ -31,3 +31,14 @@ carry no publication date (UNDATED).
 - No source compares lower effort, a cheaper model, and an advisor on the
   same tasks. No source gives a numeric "good enough" threshold, a spawn cap
   by task size, or a briefing format.
+
+## Recency check (2026-09-04 onward), 2026-12-04
+
+A second search found no new dated staff or practitioner statements on model
+choice. The only recent staff line is Thariq (Latent Space, 2026-09-28):
+frontier models "Pareto dominant over almost everything". Boris Cherny has said
+(older, undated) he runs Opus for everything because less steering makes it
+faster overall. The tie-break was changed to "stronger model at lower effort
+first" to match; the speed-bias override is the user's rule (2026-12-04).
+Subagent skills: docs say subagents don't inherit skills (list them in
+`skills:`); GitHub issues report they can still discover them. Unsettled.

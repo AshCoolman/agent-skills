@@ -1,14 +1,16 @@
 ---
 name: fable-orchestration
 author: Ash Coolman
-version: 2.0.0
+version: 2.0.1
 description: "Use when spawning or supervising agents, subagents or teammates, or choosing the model or effort level for one. Fires on '/fable-orchestration', 'which model should this agent use', 'should I delegate this'. SKIP: choosing the execution shape itself (solo / subagent / team / workflow) — use create-agent-team."
 ---
 
 # Orchestration
 
 Pick the cheapest setup that finishes the task, counted per finished task
-(retries and re-reads included), not per token.
+(retries and re-reads included), not per token. Cost includes wall-clock
+time: cheaper models are also faster, and speed is a large part of success.
+When the user or prompt asks for speed, the faster model wins every tie.
 
 ## Levers, in order
 
@@ -24,10 +26,12 @@ Pick the cheapest setup that finishes the task, counted per finished task
 | Opus | Planning, design, hard debugging, implementation with open questions. |
 | Fable | Architecture and decisions where ambiguity is high and a wrong call is expensive. |
 
-   Tie between two rows → the cheaper one, unless the task is hard and
-   multi-step: there a stronger model often finishes in fewer steps and costs
-   less in total. For a route that recurs, settle the tie by measuring cost
-   per finished task on the hardest tenth of real tasks, not the typical one.
+   Without a speed bias, tie between two rows → try the stronger model at lower effort before the
+   cheaper model at higher effort; on hard multi-step work it often finishes
+   in fewer steps and costs less in total. The cheaper row wins outright only
+   for narrow, high-volume, checkable work. For a route that recurs, settle
+   the tie by measuring cost per finished task on the hardest tenth of real
+   tasks, not the typical one.
 3. **Delegation** — last, because each subagent re-reads context, re-explores
    and reports back, and you then re-read the report.
 
@@ -47,8 +51,9 @@ turn needs the strong model, switch the main model instead.
 
 ## Brief once
 
-Subagents and teammates inherit neither your conversation nor your skills.
-The spawn prompt carries the objective, the files, the constraints, the done
+A fresh subagent or teammate starts without your conversation (a fork is the
+exception), and your skills are not reliably loaded unless named. The spawn
+prompt carries the objective, the files, the constraints, the done
 check, and which skills to load. Ask for findings with provenance, not a
 transcript. Re-briefing after launch means the first brief was wrong.
 
