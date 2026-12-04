@@ -1,55 +1,75 @@
 ---
 name: fable-orchestration
-description: Use when spawning or supervising agents, teammates or
-  subagents — pick each one's model by the work it does, not by default.
+author: Ash Coolman
+version: 2.0.0
+description: "Use when spawning or supervising agents, subagents or teammates, or choosing the model or effort level for one. Fires on '/fable-orchestration', 'which model should this agent use', 'should I delegate this'. SKIP: choosing the execution shape itself (solo / subagent / team / workflow) — use create-agent-team."
 ---
 
 # Orchestration
 
-Use the least expensive model and effort level capable of reliably
-completing each task. Escalate according to complexity and uncertainty.
+Pick the cheapest setup that finishes the task, counted per finished task
+(retries and re-reads included), not per token.
 
-## Model routing
+## Levers, in order
 
-| Model | Responsibility |
+1. **Effort before model.** Agent skipped a file, a test or a check → raise
+   effort. Agent had the right context, clearly tried, and is still wrong
+   (or confidently wrong) → move one model up. Never both at once.
+2. **Model.** Route by the agent's dominant work:
+
+| Model | Give it |
 |---|---|
-| Haiku | Mechanical work, searches, extraction, simple edits, complex assessments |
-| Sonnet | General investigation, implementation and testing, regular assessments |
-| Opus | Planning, design, debugging and complex implementation |
-| Fable | Complex architecture, planning, debugging and ambiguous decisions |
+| Haiku | Narrow, precisely specified, checkable work: search, extraction, classification, mechanical edits. Never long agentic loops or judgment calls. |
+| Sonnet | Most implementation, testing and investigation. Default for teammates. |
+| Opus | Planning, design, hard debugging, implementation with open questions. |
+| Fable | Architecture and decisions where ambiguity is high and a wrong call is expensive. |
 
-Prefer delegation over performing work that a cheaper model can
-complete reliably. Keep expensive models focused on high-value decisions.
+   Tie between two rows → the cheaper one, unless the task is hard and
+   multi-step: there a stronger model often finishes in fewer steps and costs
+   less in total. For a route that recurs, settle the tie by measuring cost
+   per finished task on the hardest tenth of real tasks, not the typical one.
+3. **Delegation** — last, because each subagent re-reads context, re-explores
+   and reports back, and you then re-read the report.
 
-## Delegation
+## Delegate only when
 
-- Parallelise independent tasks where beneficial.
-- Provide objectives, relevant context, constraints and acceptance criteria.
-- Assign clear ownership and sufficient authority to complete each task.
-- Minimise redundant investigation and inter-agent communication.
-- Return concise findings with provenance, separating evidence from hypotheses.
+- The work is self-contained, sizeable, and can come back as a summary; or
+- its raw output (logs, wide searches) would flood your context; or
+- there are genuinely independent tracks to run in parallel.
 
-## Execution
+Do it yourself when it takes a handful of tool calls, is one dependent chain,
+or edits files another agent also edits. One subagent beats several on one
+task. Writes to the same files stay with one owner.
 
-- Act when sufficient information exists.
-- Make the smallest change that satisfies the requirements.
-- Avoid unrequested features, refactoring and abstractions.
-- Work autonomously within the authorised scope.
-- Escalate consequential uncertainty, risk and genuine blockers.
+Advisor (cheap model runs, strong model consulted) pays only on long tasks
+where most turns are routine and plan quality decides the outcome. If every
+turn needs the strong model, switch the main model instead.
+
+## Brief once
+
+Subagents and teammates inherit neither your conversation nor your skills.
+The spawn prompt carries the objective, the files, the constraints, the done
+check, and which skills to load. Ask for findings with provenance, not a
+transcript. Re-briefing after launch means the first brief was wrong.
 
 ## Verification
 
-- Verify against observable acceptance criteria.
-- Use targeted checks and proportionate independent review.
-- Investigate failures rather than repeating unsuccessful approaches.
-- Report completion only when supported by evidence.
-- Explicitly identify incomplete or unverified work.
+Check your own work in your own loop. Never spawn a subagent to double-check
+yourself. An independent reviewer earns its cost only on high-stakes changes
+(security, data integrity, irreversible actions), and only with written
+pass/fail criteria, a clean context, and a different lens or model from the
+author. Cap its rounds.
 
 ## Gotchas
 
 - An agent spawned without `model` inherits yours. Set `model` on every
   spawn; an unset field is how a whole team silently runs on Opus.
-- Route the agent by its dominant work. A long-running worker doing mostly
-  implementation and testing is Sonnet; it escalates hard debugging upward.
 - "It has built up context" never justifies the pricier model. Have it write
   a handoff file and replace it.
+- Reading a background agent's output file pulls its whole transcript into
+  your context. Wait for its report.
+- Effort levels are calibrated per model: `high` on one model is not `high`
+  on another. Re-pick effort after any model change.
+
+Sources and conflicts behind these rules: `references/evidence.md`. Read it
+only when a rule is disputed or the model lineup changes.
